@@ -100,3 +100,6 @@ window.cnAuto = async function (d) {
 
 try { cnSearchUpd(); cnpjCheck(); } catch (e) {}
 })();
+
+/* Agente Cadastro (pesquisa completa da empresa com IA) */
+(function () { const s = document.createElement('script'); s.src = 'agente-cadastro.js'; document.body.appendChild(s); })();
