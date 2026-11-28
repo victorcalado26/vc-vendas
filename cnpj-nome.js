@@ -98,6 +98,8 @@ window.cnAuto = async function (d) {
   } finally { if (b) b.disabled = false; }
 };
 
+// o app liga a digitação à função antiga diretamente; estes ouvintes rodam depois dela e deixam a busca do app visível
+['fNome', 'fCidade', 'fCnpj'].forEach(id => { const el = $(id); if (el) { el.addEventListener('input', () => window.cnSearchUpd()); el.addEventListener('change', () => window.cnSearchUpd()); } });
 try { cnSearchUpd(); cnpjCheck(); } catch (e) {}
 })();
 
