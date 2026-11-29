@@ -994,6 +994,7 @@ body:not(.anim) .rdpulse::after,body:not(.anim) .agsquad .agav.on,body:not(.anim
     <label class="field"><span>Área</span><select id="riArea"></select></label>
   </div>
   <label class="field"><span>Observação</span><input id="riObs" maxlength="200"></label>
+  <div id="riIA"></div>
   <div class="foot"><div><button type="button" class="btn ghost" id="riDel">Remover do roteiro</button></div><div><button type="button" class="btn" id="riCli" hidden>Ver cliente</button><button type="button" class="btn primary" id="riSave">Salvar</button></div></div>
 </div></div>
 
@@ -3087,6 +3088,7 @@ function renderRoteiro(){
   let h=`<div class="vh"><h1>Roteiro</h1><button class="btn sm" data-rwcores="1"><span class="dot" style="--ac:conic-gradient(#C8102E 0 25%,#2563C9 0 50%,#17803D 0 75%,#E07800 0);background:var(--ac)"></span>Cores das áreas</button></div>
     <div class="wknav"><button data-rwwk="-1" aria-label="Semana anterior">${ic('left',20)}</button><b>${RW.mon===cur?'Esta semana · ':''}${wkLabel(RW.mon)}</b><button data-rwwk="1" aria-label="Próxima semana">${ic('right',20)}</button></div>`;
   if(RW.mon!==cur)h+=`<button class="lnk wknow" data-rwwk="0">Voltar para esta semana</button>`;
+  h+=`<button class="btn primary rtgo" data-rtopen="1">${ic('spark',18)}Montar a semana com o Roteirista</button>`;
   if(!state.ready){el.innerHTML=h+'<div class="card"><div class="empty">Carregando…</div></div>';return}
   const all=state.rot.filter(x=>days.includes(x.data)).map(rwView);
   const aOf=x=>x.area||SEM_AREA;
@@ -3106,7 +3108,7 @@ function renderRoteiro(){
     h+=`<div class="card rwday ${d===t?'today':''}" id="rwd_${d}"><div class="card-h"><h2>${DIAS[i]} <span class="dt">${fmtDate(d)}</span>${d===t?'<span class="pill hoje">Hoje</span>':''}</h2>${L.length?`<span class="rwcnt ${v===L.length?'all':''}">${v===L.length?'Todos visitados':`${v}/${L.length} visitados`}</span>`:''}</div>`+
       (L.length?`<div class="prog ${v===L.length?'ok':''}"><i style="width:${(v/L.length*100).toFixed(1)}%"></i></div><div class="rwlist">${L.map(x=>{const a=aOf(x);
         return `<div class="rwi ${x.visitado?'ok':''}" style="--ac:${areaCor(x.area)}"><button class="rwchk ${RW.pop===x.id?'pop':''}" data-rwchk="${x.id}" aria-pressed="${!!x.visitado}" aria-label="${x.visitado?'Desmarcar visita em':'Marcar como visitado:'} ${esc(x.nome)}">${x.visitado?CHK:''}</button>
-          <button class="rwmain" data-rwitem="${x.id}"><span class="t">${K[x.id]?`<b class="seqn">${K[x.id].n}</b>`:''}${esc(x.nome)}</span><span class="s">${K[x.id]&&K[x.id].km!=null?`<span class="km">${kmTxt(K[x.id].km)}</span>`:''}<span>${esc([x.bairro,a].filter(Boolean).join(' · '))}${x.obs?' · '+esc(x.obs):''}</span>${x.visitado?`<span class="vt">✓ ${x.visitadoEm?esc(x.visitadoEm):'visitado'}</span>`:''}</span></button></div>`}).join('')}</div>`
+          <button class="rwmain" data-rwitem="${x.id}"><span class="t">${K[x.id]?`<b class="seqn">${K[x.id].n}</b>`:''}${esc(x.nome)}</span><span class="s">${x.hora?`<span class="rwhr">${esc(x.hora)}</span>`:''}${x.tipo==='i'?'<span class="pill" style="margin-right:6px">Indicação</span>':''}${K[x.id]&&K[x.id].km!=null?`<span class="km">${kmTxt(K[x.id].km)}</span>`:''}<span>${esc([x.bairro,a].filter(Boolean).join(' · '))}${x.obs?' · '+esc(x.obs):''}</span>${x.visitado?`<span class="vt">✓ ${x.visitadoEm?esc(x.visitadoEm):'visitado'}</span>`:''}</span></button></div>`}).join('')}</div>`
       :`<div class="rwempty">Nenhum lead planejado.</div>`)+
       `<div class="rwfoot"><button class="rwadd" data-rwadd="${d}">${ic('plus',16)}Adicionar leads</button>${r?`<a class="lnk" href="${r}" target="_blank" rel="noopener">Rota dos pendentes</a>`:''}</div>`+
       (L.length-v>=2&&d>=t?`<div class="rwfoot"><button class="rwadd rwgps" data-rwgps="${d}">${ic('pin',16)}Organizar a partir de onde estou</button>${gpsOn?`<button class="lnk" data-rwgpsoff="${d}" style="color:var(--muted)">Voltar à ordem por área</button>`:''}</div>${gpsOn?'<div class="hint">Ordem pela menor distância a partir da sua localização. Distâncias em linha reta.</div>':''}`:'')+`</div>`;
@@ -3152,7 +3154,7 @@ function openRotItem(id){const it=state.rot.find(x=>x.id===id);if(!it)return;RW.
   $('riInfo').textContent=v.lead?`Cliente da carteira · ${stageName(v.lead.etapa)}. Bairro e área vêm da ficha do cliente.`:'Lead fora da carteira.';
   $('riLocW').hidden=!!v.lead;$('riCli').hidden=!v.lead;
   $('riBairro').value=it.bairro||'';$('riArea').innerHTML=areaOpts(it.area||'');$('riObs').value=it.obs||'';
-  renderRiDays();openSheet('sRotItem')}
+  renderRiDays();window.rtIaPrep&&rtIaPrep(id);openSheet('sRotItem')}
 function renderRiDays(){const days=rwDays(),nx=addDays(RW.mon,7),opts=[...days.map((d,i)=>[d,`${DIA3[i]} ${fmtDate(d)}`]),[nx,`Próx. seg ${fmtDate(nx)}`]];
   const it=state.rot.find(x=>x.id===RW.item);if(it&&!opts.some(o=>o[0]===it.data))opts.unshift([it.data,`${wd(it.data)} ${fmtDate(it.data)}`]);
   $('riDays').innerHTML=opts.map(([d,n])=>`<button type="button" class="chip" data-riday="${d}" aria-pressed="${RW.riDay===d}">${n}</button>`).join('')}
@@ -4980,4 +4982,5 @@ async function gsFichaIa(id){const l=find(id);if(!l||!l.gsProp)return;if(!SAMPLE
 </script>
 <script src="prospector.js"></script>
 <script src="cnpj-nome.js"></script>
+<script src="roteirista.js"></script>
 </body></html>
