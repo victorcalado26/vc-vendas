@@ -1792,7 +1792,7 @@ function renderHome(){
   const nxt=state.leads.filter(l=>isOpen(l)&&l.proxData>t).sort(byProx).slice(0,4);
   if(nxt.length)h+=`<div class="card"><div class="card-h"><h2>Próximos</h2></div><div class="list">${nxt.map(agRow).join('')}</div></div>`;
   if(c.noDate.length)h+=`<button class="card row" data-go="clientes" style="padding:14px 16px"><span class="av">${ic('clock',20)}</span><span class="main"><span class="t">${c.noDate.length} cliente${c.noDate.length>1?'s':''} sem próximo contato</span><span class="s">Marque uma data para não perder o acompanhamento</span></span>${ic('chev',18)}</button>`;
-  h=hm0+`<details class="hmais" id="hmMais"${state.homeMais?' open':''}><summary><span>Mais no Início</span><span class="hmais-s">sugestões, próximos contatos, painel da equipe e todos os atalhos</span></summary><div class="hmais-in">`+smartCard(c)+h+gestorHomeRow()+`<div class="hsec-t">Todos os atalhos</div>`+quickRow(mapAll,0)+`</div></details>`;
+  h=hm0+`<details class="hmais" id="hmMais"${state.homeMais?' open':''}><summary><span>Mais no Início</span><span class="hmais-s">sugestões, próximos contatos, painel da equipe e todos os atalhos</span></summary><div class="hmais-in">`+smartCard(c)+h+(typeof window.avPainel==='function'?`<button class="card row" data-avpainel="1" style="padding:14px 16px"><span class="av">${ic('bell',20)}</span><span class="main"><span class="t">Avisos no celular</span><span class="s">Configurar e testar as notificações</span></span>${ic('chev',18)}</button>`:'')+gestorHomeRow()+`<div class="hsec-t">Todos os atalhos</div>`+quickRow(mapAll,0)+`</div></details>`;
   el.innerHTML=h;
 }
 function renderAgenda(){

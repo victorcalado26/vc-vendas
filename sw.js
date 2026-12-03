@@ -1,6 +1,6 @@
 // VC Vendas Smart: guarda o app no aparelho para abrir rápido.
 // Ao publicar uma versão nova, troque o número abaixo.
-const VERSAO = 'vc-v13';
+const VERSAO = 'vc-v14';
 const ARQUIVOS = ['./', 'index.html', 'config.js', 'vcs.js', 'prospector.js', 'cnpj-nome.js', 'roteirista.js', 'mapa.js', 'avisos.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
@@ -60,3 +60,11 @@ async function avConferir() {
   if (sair.length) await c.put(AV_ENV, new Response(JSON.stringify(env), { headers: { 'Content-Type': 'application/json' } }));
 }
 self.addEventListener('periodicsync', e => { if (e.tag === 'vc-avisos') e.waitUntil(avConferir()); });
+// push do Supabase (função "avisos"): mostra o aviso mesmo com o app fechado
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (er) { d = { titulo: 'VC Vendas Smart', corpo: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'VC Vendas Smart', {
+    body: d.corpo || '', tag: d.tag || undefined, icon: 'icon-192.png', badge: 'icon-192.png', vibrate: [120, 60, 120], data: { lead: d.lead || '' }, lang: 'pt-BR'
+  }));
+});
