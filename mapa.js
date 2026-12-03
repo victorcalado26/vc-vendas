@@ -32,8 +32,8 @@ const GELO = '❄︎';
 const BASES = {
   ruas: ['Ruas e comércios', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }],
-  limpo: ['Mapa limpo', 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    { subdomains: 'abcd', maxZoom: 20, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }]
+  limpo: ['Mapa simples (Esri)', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }]
 };
 const SVG = (d, s) => `<svg width="${s || 22}" height="${s || 22}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC_LOJA = '<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8h13v-8M10 20v-5h4v5"/>';
@@ -262,6 +262,8 @@ function camada() {
   if (MP.tiles) MP.map.removeLayer(MP.tiles);
   MP.tiles = L.tileLayer(b[1], { detectRetina: false, ...b[2] }).addTo(MP.map);
   MP.tiles.bringToBack();
+  let falhas = 0;                 // se o mapa escolhido não carregar, volta sozinho para o de ruas
+  MP.tiles.on('tileerror', () => { if (++falhas === 6 && MP.base !== 'ruas') { MP.base = 'ruas'; try { localStorage.setItem('vc-mapa-base', 'ruas'); } catch (e) {} camada(); toast('O outro mapa não carregou. Voltei para o de ruas.'); } });
   rotulos();
 }
 function trocarBase() {
