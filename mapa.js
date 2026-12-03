@@ -6,6 +6,9 @@
      endereço e telefone; o Prospector acha o CNPJ na base da Receita e estima TPV e potencial.
    - "Prospector IA": busca empresas ativas da Receita em volta do centro do mapa e coloca pins ★ (sugestões)
      com TPV estimado, contato, sócios, dor, oferta e mensagem. "Adicionar à carteira" leva tudo para o sistema.
+   - Indicações de visita (pins roxos ◆): todo dia útil (ou uma vez por semana) o Prospector escolhe sozinho, ao abrir o app,
+     empresas perto do roteiro e dos bairros da carteira, com TPV estimado e ramo. Dá para mandar direto para a agenda.
+   - Minimapa no Início, logo abaixo do resumo vermelho: toque para abrir o mapa; lista as indicações do dia.
    - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
    street, waUrl, M, fmtDate, getPos, patchLead, nrm, initials, store, newId, tcase, cnpjMask, cepMask, fmtTel, ppAddr,
@@ -18,6 +21,7 @@ const CENTRO = { lat: -7.2196, lng: -35.8817 };
 const LEAF = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 const CLU = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/';
 const CATS = [
+  ['ind', '◆ Indicações', '#7C3AED'],
   ['pot', 'Em potencial', '#2563C9'],
   ['neg', 'Em negociação', '#E07800'],
   ['fech', 'Fechados', '#17803D'],
@@ -25,7 +29,7 @@ const CATS = [
   ['sug', '★ Sugestões IA', '#2563C9']
 ];
 const COR = Object.fromEntries(CATS.map(c => [c[0], c[2]]));
-const UM = { pot: 'Em potencial', neg: 'Em negociação', fech: 'Cliente fechado', perd: 'Perdido · congelado ❄', sug: 'Sugestão do Prospector IA' };
+const UM = { ind: 'Indicação de visita', pot: 'Em potencial', neg: 'Em negociação', fech: 'Cliente fechado', perd: 'Perdido · congelado ❄', sug: 'Sugestão do Prospector IA' };
 const PERIODOS = [['tudo', 'Todos os clientes'], ['hoje', 'Visitados hoje'], ['7', 'Visitados em 7 dias'], ['30', 'Visitados em 30 dias'], ['nao', 'Ainda não visitados']];
 const PB = { s: -8.4, n: -6.0, w: -38.9, e: -34.7 };
 const GELO = '❄︎';
@@ -43,10 +47,11 @@ const IC_EST = '<path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-
 const MP = {
   map: null, cl: null, me: null, fix: null, built: false, lib: null, fitted: false, tiles: null,
   base: 'ruas',
-  on: { pot: true, neg: true, fech: true, perd: true, sug: true }, per: 'tudo', seg: '',
+  on: { ind: true, pot: true, neg: true, fech: true, perd: true, sug: true }, per: 'tudo', seg: '',
   sel: null, pts: new Map(), sem: [], semOpen: false, tRef: 0, geo: { busy: false },
-  sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null },
-  com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: ''
+  sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null, passo: '', err: '', parar: false },
+  com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: '',
+  ind: { busy: false, msg: '', err: '' }, indTentou: false, mini: null, gq: { fila: [], on: false }
 };
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -87,10 +92,25 @@ function visita(l) {
   });
   return { last, pos, n };
 }
-function catDe(l) {
+function indLead(l, vi) {            // cliente que veio das indicações do Prospector e ainda não foi visitado
+  if (!l.indicacao || (l.etapa && l.etapa !== 'prospeccao')) return false;
+  if ((vi || visita(l)).last) return false;
+  return l.indicacao >= addDays(today(), -14);
+}
+function catDe(l, vi) {
   if (l.etapa === 'fechado') return 'fech';
   if (l.etapa === 'perdido') return 'perd';
+  if (indLead(l, vi)) return 'ind';
   return !l.etapa || l.etapa === 'prospeccao' ? 'pot' : 'neg';
+}
+const indAtiva = x => !!(x && x.ind && x.ind.ate >= today());
+function diaUtil(d) { let x = d; for (let i = 0; i < 7; i++) { const w = new Date(x + 'T12:00').getDay(); if (w !== 0 && w !== 6) return x; x = addDays(x, 1); } return d; }
+const quandoTxt = d => d === today() ? 'hoje' : d === addDays(today(), 1) ? 'amanhã' : fmtDate(d);
+function ramoDe(x) {
+  if (x.ia && x.ia.ramo) return x.ia.ramo;
+  if (x.seg && segName(x.seg)) return segName(x.seg);
+  const c = String(x.j.cnae_fiscal_descricao || '').replace(/^com[eé]rcio varejista (especializado )?(de |do |da |dos |das )?/i, '').split(/[,;]| e /)[0].trim();
+  return c ? c[0].toUpperCase() + c.slice(1) : '';
 }
 function noPeriodo(vi) {
   if (MP.per === 'tudo') return true;
@@ -216,6 +236,17 @@ function estilos() {
 .mpsem .btn{flex:0 0 auto}
 .leaflet-container a.btn{color:inherit}
 .leaflet-control-attribution{font-size:10px}
+.mpmini{display:flex;flex-direction:column;gap:12px}
+.mpmini-map{position:relative;height:200px;border-radius:24px;overflow:hidden;background:#E9ECEF;cursor:pointer;box-shadow:var(--shadow);isolation:isolate}
+#mpMiniMap{position:absolute;inset:0;background:#E9ECEF}
+.mpmini-top{position:absolute;left:10px;top:10px;z-index:500;background:rgba(255,255,255,.94);border-radius:14px;padding:7px 11px;display:flex;flex-direction:column;gap:1px;color:#1C1517;box-shadow:0 4px 12px rgba(28,21,23,.15);max-width:calc(100% - 110px);pointer-events:none}
+.mpmini-top b{font:700 15px/1.2 var(--fd)}
+.mpmini-top span{font-size:12px;color:#5F555A}
+.mpmini-open{position:absolute;right:10px;top:10px;z-index:500;background:#1C1517;color:#fff;border-radius:999px;padding:7px 10px 7px 13px;font-size:13px;font-weight:700;display:flex;align-items:center;gap:2px;pointer-events:none}
+.mpmini .leaflet-control-attribution{font-size:9px}
+.mpsec{background:var(--surface);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.mpsec>b{font-size:14px}
+.mpsec>span{font-size:12.5px;color:var(--muted)}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -331,7 +362,7 @@ const tpvCurto = n => !n ? '★' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0',
 function lista() {
   const C = centros(), R = [], sem = [];
   (state.leads || []).forEach(l => {
-    const vi = visita(l), cat = catDe(l), p = pontoDe(l, vi, C);
+    const vi = visita(l), cat = catDe(l, vi), p = pontoDe(l, vi, C);
     const x = { l, vi, cat, p };
     if (p) R.push(x); else sem.push(x);
   });
@@ -346,7 +377,10 @@ function passa(x) {
 function sugs() {             // sugestões que ainda não viraram cliente
   const cart = new Set((state.leads || []).map(l => dig(l.cnpj)).filter(d => d.length === 14));
   let mud = false;
-  MP.sug.forEach((x, d) => { if (cart.has(d) || MP.desc.has(d)) { MP.sug.delete(d); mud = true; } });
+  MP.sug.forEach((x, d) => {
+    if (cart.has(d) || MP.desc.has(d)) { MP.sug.delete(d); mud = true; }
+    else if (x.ind && x.ind.ate < today()) { delete x.ind; mud = true; }      // indicação vencida vira sugestão comum
+  });
   if (mud) saveSug();
   return [...MP.sug.values()].filter(x => !MP.seg || !x.seg || x.seg === MP.seg);
 }
@@ -354,18 +388,19 @@ function sugs() {             // sugestões que ainda não viraram cliente
 function desenhar() {
   if (!MP.built) return;
   const { R, sem } = lista(), todos = [...R, ...sem], S = sugs();
-  const cnt = k => k === 'sug' ? S.length : todos.filter(x => x.cat === k && (!MP.seg || x.l.segmento === MP.seg) && noPeriodo(x.vi)).length;
+  const SI = S.filter(indAtiva), SC = S.filter(x => !indAtiva(x));
+  const cnt = k => todos.filter(x => x.cat === k && (!MP.seg || x.l.segmento === MP.seg) && noPeriodo(x.vi)).length + (k === 'sug' ? SC.length : k === 'ind' ? SI.length : 0);
   $m('mpCats').innerHTML = CATS.map(([k, n, c]) => `<button type="button" class="chip mpchip${k === 'sug' ? ' sug' : ''}" data-mpcat="${k}" aria-pressed="${!!MP.on[k]}" style="--c:${c}"><i></i>${n} <span class="n">${cnt(k)}</span></button>`).join('');
   const segs = [...new Set((state.leads || []).map(l => l.segmento).concat(S.map(x => x.seg)).filter(Boolean))].map(k => [k, segName(k) || k]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   if (MP.seg && !segs.some(s => s[0] === MP.seg)) MP.seg = '';
   $m('mpSeg').innerHTML = `<option value="">Todos os segmentos</option>` + segs.map(([k, n]) => `<option value="${esc(k)}" ${k === MP.seg ? 'selected' : ''}>${esc(n)}</option>`).join('');
   $m('mpPer').value = MP.per;
-  const cross = $m('mpCross'); if (cross) cross.hidden = !MP.pxOpen;
+  const cross = $m('mpCross'); if (cross) cross.hidden = !MP.pxOpen || MP.px.busy;
   const bp = $m('mpPx'); if (bp) bp.classList.toggle('on', MP.pxOpen || MP.px.busy);
   const bc = $m('mpCom'); if (bc) bc.classList.toggle('on', MP.com.on);
 
   const V = R.filter(x => passa(x) && !(MP.fix && MP.fix.id === x.l.id)), SS = sem.filter(passa);
-  const SV = MP.on.sug ? S.filter(x => x.p) : [];
+  const SV = [...(MP.on.sug ? SC : []), ...(MP.on.ind ? SI : [])].filter(x => x.p);
   MP.sem = SS;
   const loc = S.filter(x => !x.p && x.geo !== 'miss').length;
   $m('mpCount').textContent = `${V.length + SV.length} no mapa${SS.length ? ` · ${SS.length} sem ponto` : ''}${loc ? ` · ${loc} localizando` : ''}`;
@@ -377,19 +412,20 @@ function desenhar() {
   if (MP.sel && !String(MP.sel).startsWith('c:') && !V.some(x => x.l.id === MP.sel) && !SV.some(x => 's:' + x.d === MP.sel) && !(MP.fix && MP.fix.id === MP.sel)) MP.sel = null;
   const mk = V.map(x => {
     const ap = x.p.q === 'endereco' || x.p.q === 'bairro', sel = MP.sel === x.l.id;
+    const txt = x.cat === 'perd' ? GELO : x.cat === 'ind' && +x.l.tpv ? tpvCurto(+x.l.tpv) : initials(x.l.nome);
     const m = L.marker([x.p.lat, x.p.lng], {
-      icon: pinIcon(x.cat, x.cat === 'perd' ? GELO : initials(x.l.nome), { ap, sel, vis: !!x.vi.last && x.cat !== 'perd' }), title: x.l.nome, keyboard: true,
-      zIndexOffset: sel ? 1000 : 0, riseOnHover: true
+      icon: pinIcon(x.cat, txt, { ap, sel, vis: !!x.vi.last && x.cat !== 'perd' }), title: x.l.nome, keyboard: true,
+      zIndexOffset: sel ? 1000 : x.cat === 'ind' ? 300 : 0, riseOnHover: true
     });
     m.on('click', () => selecionar(x.l.id));
     MP.pts.set(x.l.id, { m, x });
     return m;
   });
   SV.forEach(s => {
-    const id = 's:' + s.d, sel = MP.sel === id, n = s.ia && s.ia.tpvMin;
+    const id = 's:' + s.d, sel = MP.sel === id, n = s.ia && s.ia.tpvMin, cat = indAtiva(s) ? 'ind' : 'sug';
     const m = L.marker([s.p.lat, s.p.lng], {
-      icon: pinIcon('sug', tpvCurto(n), { sel, ap: s.p.q === 'rua', alto: s.ia && s.ia.nivel === 'alto' }), title: nomeJ(s.j), keyboard: true,
-      zIndexOffset: sel ? 1000 : 200, riseOnHover: true
+      icon: pinIcon(cat, tpvCurto(n), { sel, ap: s.p.q === 'rua' || s.p.q === 'aprox', alto: cat === 'sug' && s.ia && s.ia.nivel === 'alto' }), title: nomeJ(s.j), keyboard: true,
+      zIndexOffset: sel ? 1000 : cat === 'ind' ? 300 : 200, riseOnHover: true
     });
     m.on('click', () => selecionar(id));
     MP.pts.set(id, { m, x: { s, p: s.p, sug: true } });
@@ -444,9 +480,10 @@ function cartao() {
   const vis = vi.last ? `✓ Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
   const prox = l.proxData && isOpen(l) ? ` · Próximo contato: ${fmtDate(l.proxData)}${l.proxHora ? ' ' + esc(l.proxHora) : ''}` : '';
   const ap = p.q === 'endereco' ? 'pelo endereço' : p.q === 'bairro' ? 'pelo centro do bairro' : '';
-  show(`<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
+  show(`<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' || cat === 'ind' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
     ${sub ? `<div class="mpsub">${sub}</div>` : ''}
     <div class="mpsub">${vis}${prox}</div>
+    ${cat === 'ind' ? `<div class="mpsub" style="color:${COR.ind}"><b>◆ Indicado pelo Prospector IA</b>${l.proxData ? ' · visita na agenda ' + quandoTxt(l.proxData) : ''}</div>` : ''}
     ${cat === 'perd' && l.motivoPerda ? `<div class="mpsub">Motivo da perda: <b>${esc(l.motivoPerda)}</b></div>` : ''}
     ${p.q === 'visita' ? `<div class="mpsub">Ponto do GPS do check-in.</div>` : ''}
     ${ap ? `<div class="mpwarn">Ponto aproximado (${ap}). Toque em Ajustar ponto quando estiver no cliente.</div>` : ''}
@@ -465,29 +502,44 @@ function segOpcoes(sel) {
   return `<option value="geral">Comércio em geral (todos os segmentos)</option>` + ks.map(([k, n]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
 function cartaoPx() {
-  const n = MP.sug.size;
-  return `<div class="mph" style="--c:#2563C9"><span class="mpdot sug"></span><div class="main"><b>Prospector IA nesta área</b><span>Busca em volta do círculo azul, no centro do mapa</span></div><button type="button" class="mpx" data-mppxno aria-label="Fechar">${ic('x', 18)}</button></div>
-    <div class="mpsub">Mova o mapa até a rua ou o bairro. O Prospector pega as empresas ativas da Receita mais perto dali, coloca os pins ★ e estima TPV, potencial, contato e a mensagem.</div>
+  const n = MP.sug.size, cf = icfg();
+  const head = `<div class="mph" style="--c:#2563C9"><span class="mpdot sug"></span><div class="main"><b>Prospector IA nesta área</b><span>Busca em volta do círculo azul, no centro do mapa</span></div><button type="button" class="mpx" data-mppxno aria-label="Fechar">${ic('x', 18)}</button></div>`;
+  if (MP.px.busy) return head + `<div class="thinking"><i></i>${esc(MP.px.passo || 'Trabalhando…')}</div><div class="mpacts"><button type="button" class="btn sm" data-mppxstop>Parar</button></div>`;
+  let h = head;
+  if (MP.px.err) h += `<div class="mpwarn">${esc(MP.px.err)}</div>`;
+  h += `<div class="mpsub">Mova o mapa até a rua ou o bairro. O Prospector pega as empresas ativas da Receita mais perto dali, coloca os pins ★ e estima TPV, ramo, contato e a mensagem.</div>
     <div class="mpform">
       <select id="mpPxSeg" aria-label="Segmento">${segOpcoes(MP.px.seg || MP.seg)}</select>
       <input type="text" id="mpPxTermo" placeholder="ou escreva: oficina, ótica, açaí…" value="${esc(MP.px.termo || '')}" autocomplete="off">
       <label class="k"><input type="checkbox" id="mpPxTel" ${MP.px.tel !== false ? 'checked' : ''}>Só com telefone</label>
       <label class="k"><input type="checkbox" id="mpPxNovas" ${MP.px.novas ? 'checked' : ''}>Abertas nos últimos 12 meses</label>
     </div>
-    <div class="mpacts"><button type="button" class="btn sm primary" data-mppxgo>${SVG(IC_EST, 16)}Buscar nesta área</button><button type="button" class="btn sm" data-mppxno>Cancelar</button>
-    ${n ? `<button type="button" class="btn sm" data-mpclr>Limpar ${n} sugest${n > 1 ? 'ões' : 'ão'}</button>` : ''}</div>`;
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mppxgo>${SVG(IC_EST, 16)}${MP.px.err ? 'Tentar de novo' : 'Buscar nesta área'}</button><button type="button" class="btn sm" data-mppxno>Cancelar</button>
+    ${n ? `<button type="button" class="btn sm" data-mpclr>Limpar sugestões (${n})</button>` : ''}</div>
+    <div class="mpsec"><b style="color:${COR.ind}">◆ Indicações de visita automáticas</b>
+      <span>O Prospector escolhe sozinho as empresas para você visitar, perto do seu roteiro e dos bairros da sua carteira, já com TPV estimado e ramo. Os pins ficam roxos.</span>
+      <div class="mpform">
+        <select id="mpIndFreq" aria-label="Quando gerar"><option value="dia" ${cf.freq === 'dia' ? 'selected' : ''}>Todo dia útil (ao abrir o app)</option><option value="semana" ${cf.freq === 'semana' ? 'selected' : ''}>Uma vez por semana (segunda)</option><option value="off" ${cf.freq === 'off' ? 'selected' : ''}>Desligado</option></select>
+        <select id="mpIndN" aria-label="Quantas indicações">${[5, 10, 15].map(k => `<option value="${k}" ${cf.n === k ? 'selected' : ''}>${k} indicações ${cf.freq === 'semana' ? 'por semana' : 'por dia'}</option>`).join('')}</select>
+        <label class="k"><input type="checkbox" id="mpIndAg" ${cf.agenda ? 'checked' : ''}>Mandar direto para a agenda como visita</label>
+      </div>
+      ${MP.ind.busy ? `<div class="thinking"><i></i>${esc(MP.ind.msg)}</div>` : `<div class="mpacts"><button type="button" class="btn sm" data-mpindgo>${SVG(IC_EST, 16)}Gerar indicações agora</button></div>`}
+      ${MP.ind.err ? `<div class="mpwarn">${esc(MP.ind.err)}</div>` : ''}
+    </div>`;
+  return h;
 }
 
-/* cartão da sugestão ★ */
+/* cartão da sugestão ★ ou da indicação ◆ */
 function cartaoSug(x) {
-  const j = x.j, a = x.ia, busy = MP.px.ia[x.d], m = pxMeses(j.data_inicio_atividade), pk = ppPorte(j);
+  const j = x.j, a = x.ia, busy = MP.px.ia[x.d], m = pxMeses(j.data_inicio_atividade), pk = ppPorte(j), ind = indAtiva(x);
   const tels = [x.web && x.web.whats, x.web && x.web.tel, j.ddd_telefone_1, j.ddd_telefone_2].map(pxTel).filter((t, i, A) => t && A.indexOf(t) === i);
   const cel = tels.map(pxCel).find(Boolean) || '';
   const soc = (j.qsa || []).map(s => tcase(s.nome_socio || '')).filter(Boolean);
   const of = a && a.oferta && GN && GN.offers ? GN.offers.find(o => o.id === a.oferta) : null;
   const nivel = a ? ({ alto: 'potencial alto', medio: 'potencial médio', baixo: 'potencial baixo' }[a.nivel] || 'potencial') + ' · ' + a.potencial + '/100' : (MP.px.rank ? 'analisando…' : 'sem análise ainda');
-  let h = `<div class="mph" style="--c:${COR.sug}"><span class="mpdot sug"></span><div class="main"><b>${esc(nomeJ(j))}</b><span>★ Sugestão do Prospector · ${esc(nivel)}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>`;
-  h += `<div class="mptpv"><div><small>TPV estimado</small><strong>${a && a.tpv ? esc(a.tpv) : busy || MP.px.rank ? '…' : '—'}</strong></div><div><small>Porte (Receita)</small><strong>${esc(j.opcao_pelo_mei ? 'MEI' : pk && PORTE[pk] ? PORTE[pk][0] : 'Não informado')}</strong></div></div>`;
+  const dia = ind && x.ind.dia >= today() ? x.ind.dia : diaUtil(today()), ramo = ramoDe(x);
+  let h = `<div class="mph" style="--c:${ind ? COR.ind : COR.sug}"><span class="mpdot${ind ? '' : ' sug'}"></span><div class="main"><b>${esc(nomeJ(j))}</b><span>${ind ? `◆ Indicação de visita para ${quandoTxt(dia)}` : '★ Sugestão do Prospector'} · ${esc(nivel)}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>`;
+  h += `<div class="mptpv"><div><small>TPV estimado</small><strong>${a && a.tpv ? esc(a.tpv) : busy || MP.px.rank ? '…' : '—'}</strong></div>${ramo ? `<div><small>Ramo</small><strong>${esc(ramo)}</strong></div>` : ''}<div><small>Porte (Receita)</small><strong>${esc(j.opcao_pelo_mei ? 'MEI' : pk && PORTE[pk] ? PORTE[pk][0] : 'Não informado')}</strong></div></div>`;
   if (j.cnae_fiscal_descricao) h += `<div class="mpsub"><b>${esc(j.cnae_fiscal_descricao)}</b>${m != null ? ` · aberta há ${m >= 24 ? Math.floor(m / 12) + ' anos' : m <= 1 ? '1 mês' : m + ' meses'}` : ''}</div>`;
   if (a && a.sobre) h += `<div class="mpsub">${esc(a.sobre)}${a.horario ? ' · ' + esc(a.horario) : ''}</div>`;
   h += `<div class="mpsub">${esc(ppAddr(j))}<br>CNPJ ${cnpjMask(x.d)}${j.nome_fantasia && j.razao_social ? ' · ' + esc(tcase(j.razao_social)) : ''}</div>`;
@@ -502,12 +554,14 @@ function cartaoSug(x) {
   if (a && a.cuidado) h += `<div class="mpwarn">Cuidado: ${esc(a.cuidado)}</div>`;
   if (a && a.msg) h += `<div class="mpmsgtxt">${esc(a.msg)}</div>`;
   if (busy) h += `<div class="thinking"><i></i>Pesquisando Instagram, contato e a história do negócio…</div>`;
-  if (x.p && x.p.q === 'rua') h += `<div class="mpwarn">Ponto aproximado (pela rua). Confira o número na fachada.</div>`;
-  h += `<div class="mpacts"><button type="button" class="btn sm primary" data-mpsadd="${x.d}">${ic('plus', 16)}Adicionar à carteira</button>`;
+  if (x.p && x.p.q === 'aprox') h += `<div class="mpwarn">${x.geo === 'miss' ? 'Não achei o número no mapa. Ponto aproximado: confira o endereço.' : 'Localizando o endereço… o pin ainda vai se ajustar.'}</div>`;
+  else if (x.p && x.p.q === 'rua') h += `<div class="mpwarn">Ponto aproximado (pela rua). Confira o número na fachada.</div>`;
+  const bAg = `<button type="button" class="btn sm${ind ? ' primary' : ''}" data-mpsag="${x.d}">${ic('cal', 16)}Agendar visita ${quandoTxt(dia)}</button>`;
+  const bAdd = `<button type="button" class="btn sm${ind ? '' : ' primary'}" data-mpsadd="${x.d}">${ic('plus', 16)}Adicionar à carteira</button>`;
+  h += `<div class="mpacts">${ind ? bAg + bAdd : bAdd + bAg}`;
   if (!busy) h += `<button type="button" class="btn sm" data-mpsia="${x.d}">${ic('spark', 16)}${a && a.full ? 'Pesquisar de novo' : 'Pesquisa completa'}</button>`;
   if (a && a.msg) h += `<button type="button" class="btn sm" data-mpscopy="${x.d}">Copiar mensagem</button>`;
-  if (a && a.msg && cel) h += `<a class="btn sm" href="${esc(pxWa(cel, a.msg))}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>`;
-  else if (cel) h += `<a class="btn sm" href="${esc(pxWa(cel))}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>`;
+  if (cel) h += `<a class="btn sm" href="${esc(a && a.msg ? pxWa(cel, a.msg) : pxWa(cel))}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>`;
   if (x.p) h += `<a class="btn sm" href="${rota(x.p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>`;
   h += `<button type="button" class="btn sm" data-mpsdesc="${x.d}" style="color:var(--muted)">Descartar</button></div>`;
   return h;
@@ -642,7 +696,7 @@ async function localizar() {
 function promptRank(L, onde) {
   const nome = userName(), pn = nome.split(' ')[0];
   return `Você é o Agente Prospector de ${nome}, vendedor de campo da Getnet (maquininha Get Smart) em Campina Grande (PB).
-Ele está no mapa olhando a região de ${onde} e quer saber em quais destas empresas ativas (base da Receita) vale entrar, e quanto cada uma fatura.
+Ele quer saber em quais destas empresas ativas (base da Receita), na região de ${onde}, vale a pena entrar e quanto cada uma fatura.
 ${JSON.stringify(L.map(pxEmp))}
 
 Tabela Getnet (Receba Já D2) por faixa de TPV mensal:
@@ -652,36 +706,42 @@ ${AG_REGRAS}
 ${pxLearnTxt()}
 
 Para cada empresa:
+- "ramo": o ramo de atuação em até 4 palavras, do jeito que se fala na rua (ex.: "Loja de roupas", "Mercadinho", "Oficina mecânica").
 - "tpv": faixa estimada do que ela passa por mês em cartão e Pix (TPV), ex.: "R$ 15 a 30 mil". Use porte (MEI fatura no máximo R$ 81 mil por ano, cerca de R$ 6,7 mil por mês), capital social, tempo de casa, atividade e o bairro. É estimativa: seja realista, não otimista.
 - "tpvMin": o piso dessa faixa, em reais (só o número).
 - "potencial" (0 a 100) e "nivel" ("alto","medio","baixo"): segmento que usa muito cartão, porte, tempo de abertura (negócio novo precisa de maquininha; antigo precisa de motivo para trocar) e o que já deu certo ou errado para ele.
 - "porque" (até 20 palavras), "sobre" (o que o negócio vende, até 12 palavras, só o que dá para deduzir da atividade), "oferta" (id da tabela), "dor" (a principal, até 12 palavras),
 - "mensagem": WhatsApp curto, até 45 palavras, tom de conversa, em primeira pessoa, assinado por ${pn}, sem prometer o que não está nas regras.
-Responda só com JSON: {"itens":[{"cnpj":"","tpv":"","tpvMin":0,"potencial":0,"nivel":"","porque":"","sobre":"","oferta":"","dor":"","mensagem":""}]}`;
+Responda só com JSON: {"itens":[{"cnpj":"","ramo":"","tpv":"","tpvMin":0,"potencial":0,"nivel":"","porque":"","sobre":"","oferta":"","dor":"","mensagem":""}]}`;
 }
 const IA = () => (typeof SAMPLE !== 'undefined' && SAMPLE) || null;
-async function rankIA(L) {
+const comTempo = (p, ms, passo) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => { const e = new Error('demorou demais'); e.passo = passo; no(e); }, ms); })]).finally(() => clearTimeout(t)); };
+const temBase = () => typeof VCS !== 'undefined' && VCS && VCS.base;
+async function rankIA(L, onde) {
   const S = IA(); L = L.filter(x => !(x.ia && x.ia.tpv));
-  if (!S || !L.length) return;
+  if (!S || !L.length) return false;
+  const by = new Map(L.map(x => [x.d, x]));
   MP.px.rank = true; cartao();
+  let ok = true;
   try {
     for (let i = 0; i < L.length; i += 20) {
       const B = L.slice(i, i + 20);
-      const r = await S.json(promptRank(B, MP.px.onde || 'Campina Grande'), { modelTier: 'default', maxTokens: 7000 });
+      const r = await comTempo(S.json(promptRank(B, onde || MP.px.onde || 'Campina Grande'), { modelTier: 'default', maxTokens: 7000 }), 120000, 'IA');
       const T = v => String(v == null ? '' : v).trim();
       (Array.isArray(r && r.itens) ? r.itens : []).forEach(o => {
-        const x = MP.sug.get(ppDig(o.cnpj)); if (!x) return;
+        const x = by.get(ppDig(o.cnpj)); if (!x) return;
         const ant = x.ia && x.ia.full ? x.ia : null, tpv = T(o.tpv);
-        x.ia = ant ? { ...ant, tpv: ant.tpv || tpv, tpvMin: ant.tpvMin || tpvNum(o.tpvMin || tpv) } : {
-          full: false, potencial: Math.max(0, Math.min(100, +o.potencial || 0)), nivel: T(o.nivel), porque: T(o.porque), tpv, tpvMin: tpvNum(o.tpvMin || tpv),
+        x.ia = ant ? { ...ant, tpv: ant.tpv || tpv, tpvMin: ant.tpvMin || tpvNum(o.tpvMin || tpv), ramo: ant.ramo || T(o.ramo) } : {
+          full: false, potencial: Math.max(0, Math.min(100, +o.potencial || 0)), nivel: T(o.nivel), porque: T(o.porque), tpv, tpvMin: tpvNum(o.tpvMin || tpv), ramo: T(o.ramo),
           sobre: T(o.sobre), oferta: T(o.oferta), dores: o.dor ? [{ dor: T(o.dor), sol: '' }] : [], msg: T(o.mensagem), em: Date.now()
         };
         try { pxSaveCache(x); } catch (e) {}
       });
-      saveSug(); desenhar();
+      saveSug(); refresh(); miniAtualizar();
     }
-  } catch (e) { toast(typeof pxErr === 'function' ? pxErr(e) : 'Não consegui falar com a IA agora.'); }
-  MP.px.rank = false; desenhar();
+  } catch (e) { ok = false; toast(e && e.passo ? 'A IA demorou demais para responder. Os pins ficam sem o TPV por enquanto.' : typeof pxErr === 'function' ? pxErr(e) : 'Não consegui falar com a IA agora.'); }
+  MP.px.rank = false; refresh();
+  return ok;
 }
 async function pesquisaCompleta(d) {
   const x = MP.sug.get(d), S = IA(); if (!x) return;
@@ -691,7 +751,7 @@ async function pesquisaCompleta(d) {
     const r = await S.json(pxPromptFull(x), { modelTier: 'default', web: { max_uses: 5 }, maxTokens: 3000 });
     const T = v => String(v == null ? '' : v).trim();
     const tpv = T(r.tpvEstimado) || (x.ia && x.ia.tpv) || '';
-    x.ia = { full: true, potencial: Math.max(0, Math.min(100, +r.potencial || 0)), nivel: T(r.nivel), porque: T(r.porque), tpv, tpvMin: tpvNum(tpv) || (x.ia && x.ia.tpvMin) || 0,
+    x.ia = { ramo: (x.ia && x.ia.ramo) || '', full: true, potencial: Math.max(0, Math.min(100, +r.potencial || 0)), nivel: T(r.nivel), porque: T(r.porque), tpv, tpvMin: tpvNum(tpv) || (x.ia && x.ia.tpvMin) || 0,
       oferta: T(r.oferta), ofertaPorque: T(r.ofertaPorque), sobre: T(r.sobre), horario: T(r.horario),
       rapport: (Array.isArray(r.rapport) ? r.rapport : []).map(T).filter(Boolean).slice(0, 3),
       dores: (Array.isArray(r.dores) ? r.dores : []).filter(o => o && o.dor).slice(0, 4).map(o => ({ dor: T(o.dor), sol: T(o.comoAGetnetResolve) })),
@@ -730,85 +790,133 @@ async function geoSug(x, centro) {
   return null;
 }
 
+/* fila de endereços: um por vez (o OpenStreetMap aceita 1 por segundo) */
+function geoFila(L, centro) {
+  L.forEach(x => { if (!MP.gq.fila.some(f => f.x === x)) MP.gq.fila.push({ x, centro }); });
+  if (MP.gq.on) return;
+  MP.gq.on = true;
+  (async () => {
+    try {
+      while (MP.gq.fila.length) {
+        const { x, centro: c } = MP.gq.fila.shift();
+        if (!MP.sug.has(x.d) || (x.p && x.p.q !== 'aprox')) continue;
+        const p = await geoSug(x, c);
+        if (p === 'pare') { MP.gq.fila = []; break; }
+        if (p) { x.p = p; delete x.geo; } else x.geo = 'miss';
+        saveSug(); refresh(); miniAtualizar();
+      }
+    } finally { MP.gq.on = false; }
+  })();
+}
+
+function excluir() { return [...new Set([...(state.leads || []).map(l => dig(l.cnpj)), ...MP.desc, ...MP.sug.keys()].filter(d => d.length === 14))]; }
+/* busca na base da Receita em partes (um segmento por vez), com tempo limite; se o bairro não trouxer nada, tenta a cidade */
+async function buscarBase(grupos, o) {
+  const exc = excluir(), out = new Map();
+  const cada = Math.max(4, Math.ceil(o.limite / grupos.length));
+  for (const g of grupos) {
+    if (o.parar && o.parar()) break;
+    const p = { p_cnaes: g.cn || null, p_texto: g.texto || null, p_municipio: o.municipio || null, p_bairros: o.bairros && o.bairros.length ? o.bairros : null,
+      p_cep_ref: o.cep || null, p_so_tel: !!o.tel, p_novas_meses: o.novas ? 12 : null, p_porte: null, p_excluir: exc.length ? exc : null, p_limite: cada, p_offset: 0 };
+    let rows = await comTempo(VCS.base.buscar(p), 30000, 'base da Receita');
+    if (!rows.length && p.p_bairros) rows = await comTempo(VCS.base.buscar({ ...p, p_bairros: null }), 30000, 'base da Receita');
+    (rows || []).forEach(r => { const it = pxItem(r, { seg: g.seg || '' }); if (!out.has(it.d)) out.set(it.d, { it, seg: g.seg || '' }); });
+  }
+  return [...out.values()];
+}
+function sugDe(it, seg, p) {
+  const ca = PX.cache && PX.cache[it.d];
+  return { d: it.d, j: it.j, seg: seg || pxSegDe(it.j.cnae) || '', nb: it.nb, ia: ca && ca.ia || null, soc: ca && ca.soc || [], web: ca && ca.web || null, p: p || null, em: Date.now() };
+}
+/* segmentos que mais fecham na carteira dele (e os que mais usam cartão, para completar) */
+function segsAlvo(k) {
+  const F = {};
+  (state.leads || []).forEach(l => { if (PX_SEG[l.segmento]) F[l.segmento] = (F[l.segmento] || 0) + (l.etapa === 'fechado' ? 3 + (+l.tpv || 0) / 20000 : l.etapa === 'perdido' ? 0 : 1); });
+  const S = Object.entries(F).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+  ['mercado', 'restaurante', 'roupas', 'farmacia', 'beleza', 'autopecas', 'padaria'].forEach(s => { if (PX_SEG[s] && !S.includes(s)) S.push(s); });
+  return S.slice(0, k || 4);
+}
+function cidadeTop() {
+  const C = {}; (state.leads || []).forEach(l => { const c = (l.cidade || '').trim(); if (c) C[c] = (C[c] || 0) + 1; });
+  return (Object.entries(C).sort((a, b) => b[1] - a[1])[0] || ['Campina Grande'])[0];
+}
+
 async function pxBuscar() {
   if (MP.px.busy || !MP.map) return;
-  if (!(typeof VCS !== 'undefined' && VCS && VCS.base)) { toast('A base da Receita não está disponível agora.'); return; }
   const segEl = $m('mpPxSeg'), termo = (($m('mpPxTermo') || {}).value || '').trim();
   const seg = segEl ? segEl.value : 'geral';
   MP.px.seg = seg; MP.px.termo = termo; MP.px.tel = !!($m('mpPxTel') || {}).checked; MP.px.novas = !!($m('mpPxNovas') || {}).checked;
+  if (!temBase()) { MP.px.err = 'A base da Receita não está disponível. Confira se você está logado no app.'; cartao(); return; }
   const c = MP.map.getCenter(), centro = { lat: c.lat, lng: c.lng };
-  MP.pxOpen = false; MP.px.busy = true; MP.px.centro = centro; desenhar();
+  const passo = t => { MP.px.passo = t; cartao(); };
+  MP.pxOpen = true; MP.px.busy = true; MP.px.parar = false; MP.px.err = ''; MP.px.centro = centro; desenhar();
   try {
-    msg('Prospector: vendo onde fica esta área…');
+    passo('Vendo qual bairro fica no centro do mapa…');
     const o = await ondeFica(centro) || {};
-    const cidade = o.cidade || MP.cidade || 'Campina Grande'; MP.cidade = cidade;
+    const cidade = o.cidade || MP.cidade || cidadeTop(); MP.cidade = cidade;
     MP.px.onde = [o.bairro, cidade].filter(Boolean).join(', ');
-    let cn = null;
-    if (termo.length >= 3) cn = await pxCnaes({ termo, seg: '' });
-    else if (seg && seg !== 'geral') cn = PX_SEG[seg] || null;
-    else cn = [...new Set(Object.values(PX_SEG).flat())];
-    const texto = !cn && termo.length >= 3 ? termo : null;
-    if (!cn && !texto) { msg(''); toast('Escolha um segmento ou escreva o que procurar'); return; }
-    msg(`Prospector: procurando ${termo || (seg !== 'geral' ? segName(seg) || seg : 'comércios')} perto de ${MP.px.onde || cidade} na base da Receita…`);
-    const exc = [...new Set([...(state.leads || []).map(l => dig(l.cnpj)), ...MP.desc, ...MP.sug.keys()].filter(d => d.length === 14))];
-    const rows = await VCS.base.buscar({
-      p_cnaes: cn, p_texto: texto, p_municipio: pxNorm(cidade) || null, p_bairros: o.bairro ? [pxNorm(o.bairro)] : null,
-      p_cep_ref: o.cep && o.cep.length === 8 ? o.cep : null, p_so_tel: MP.px.tel, p_novas_meses: MP.px.novas ? 12 : null,
-      p_porte: null, p_excluir: exc.length ? exc : null, p_limite: 20, p_offset: 0
-    });
-    if (!rows.length) { msg(''); toast('Não achei empresas novas nessa área com esse filtro. Tente outro segmento ou mova o mapa.'); return; }
-    const novos = rows.map(r => {
-      const it = pxItem(r, { seg: seg !== 'geral' ? seg : '' });
-      const ca = PX.cache && PX.cache[it.d];
-      const x = { d: it.d, j: it.j, seg: it.seg || pxSegDe(it.j.cnae) || '', nb: it.nb, ia: ca && ca.ia || null, soc: ca && ca.soc || [], web: ca && ca.web || null, p: null, em: Date.now() };
-      MP.sug.set(x.d, x); return x;
-    });
-    MP.on.sug = true; saveSug(); desenhar();
-    const ia = rankIA(novos);
-    let k = 0, achou = 0;
-    for (const x of novos) {
-      k++; msg(`Prospector: colocando no mapa ${k} de ${novos.length}…`);
-      const p = await geoSug(x, centro);
-      if (p === 'pare') break;
-      if (p) { x.p = p; achou++; } else if (x.nb && o.bairro) { x.p = { ...espalha(centro, x.d, 2), q: 'rua' }; achou++; } else x.geo = 'miss';
-      saveSug(); refresh();
-    }
-    msg(IA() && MP.px.rank ? 'Prospector: estimando TPV e potencial com a IA…' : '');
-    await ia;
-    msg('');
-    const pts = novos.filter(x => x.p);
-    if (pts.length) MP.map.fitBounds(window.L.latLngBounds(pts.map(x => [x.p.lat, x.p.lng]).concat([[centro.lat, centro.lng]])), { padding: [40, 40], maxZoom: 17 });
-    toast(`Prospector achou ${novos.length} empresa${novos.length > 1 ? 's' : ''}${achou < novos.length ? ` (${achou} no mapa)` : ''}. Toque nos pins ★.`);
+    let G;
+    if (termo.length >= 3) {
+      passo(`Entendendo "${termo}"…`);
+      const cn = await comTempo(pxCnaes({ termo, seg: '' }), 20000, 'entender o que procurar');
+      G = cn ? [{ cn, seg: '' }] : [{ texto: termo, seg: '' }];
+    } else if (seg && seg !== 'geral' && PX_SEG[seg]) G = [{ cn: PX_SEG[seg], seg }];
+    else G = segsAlvo(4).map(s => ({ cn: PX_SEG[s], seg: s }));
+    if (MP.px.parar) return;
+    passo(`Procurando ${termo || (seg !== 'geral' ? segName(seg) || seg : 'comércios')} perto de ${MP.px.onde || cidade} na base da Receita…`);
+    const R = await buscarBase(G, { municipio: pxNorm(cidade), bairros: o.bairro ? [pxNorm(o.bairro)] : null, cep: o.cep && o.cep.length === 8 ? o.cep : null,
+      tel: MP.px.tel, novas: MP.px.novas, limite: 20, parar: () => MP.px.parar });
+    if (MP.px.parar) return;
+    if (!R.length) { MP.px.err = 'Não achei empresas novas nessa área com esse filtro. Tente outro segmento, desmarque "Só com telefone" ou mova o mapa.'; return; }
+    const novos = R.map(({ it, seg: sg }) => { const x = sugDe(it, sg, { ...espalha(centro, it.d, 2.5), q: 'aprox' }); MP.sug.set(x.d, x); return x; });
+    MP.on.sug = true; saveSug();
+    MP.pxOpen = false; MP.px.busy = false; MP.sel = null;
+    desenhar();
+    MP.map.setView([centro.lat, centro.lng], Math.max(MP.map.getZoom(), 16));
+    toast(`Prospector achou ${novos.length} empresa${novos.length > 1 ? 's' : ''}. Os pins ★ vão se ajustando ao endereço.`);
+    geoFila(novos, centro);
+    rankIA(novos, MP.px.onde);
   } catch (e) {
-    msg('');
-    toast(/empresas_pb|buscar_empresas|does not exist|schema cache/i.test((e && e.message) || '') ? 'A base da Receita ainda não foi carregada no Supabase.' : 'Não consegui buscar agora. Confira a internet e tente de novo.');
-  } finally { MP.px.busy = false; desenhar(); }
+    MP.px.err = e && e.passo ? `Demorou demais em: ${e.passo}. Confira a internet e tente de novo.`
+      : /empresas_pb|buscar_empresas|does not exist|schema cache/i.test((e && e.message) || '') ? 'A base da Receita ainda não foi carregada no Supabase.'
+      : 'Não consegui buscar agora.' + (e && e.message ? ' Detalhe: ' + String(e.message).slice(0, 160) : '');
+  } finally {
+    MP.px.busy = false;
+    if (MP.px.err) MP.pxOpen = true;
+    if (MP.px.parar) { MP.px.parar = false; MP.px.err = ''; }
+    desenhar();
+  }
 }
 
-/* adicionar a sugestão à carteira, com ponto no mapa, TPV estimado e a análise */
+/* adicionar a sugestão à carteira (e, se pedir, já com a visita na agenda) */
 function leadBase(o) {
   return Object.assign({ id: newId(), nome: '', cnpj: '', cpf: '', razao: '', socios: '', decisor: '', email: '', contato: '', telefone: '', tpv: 0, etapa: 'prospeccao',
     adquirente: '', concorrente: '', segmento: '', cep: '', rua: '', numero: '', endereco: '', bairro: '', cidade: '', area: '', lat: null, lng: null, mix: {}, taxas: {},
     proxData: '', proxHora: '', proxTipo: '', obs: '', instagram: '', historico: [], criado: Date.now(), atualizado: Date.now() }, o);
 }
-async function addSug(d) {
-  const x = MP.sug.get(d); if (!x) return;
-  const ja = naCarteira(d); if (ja) { MP.sug.delete(d); saveSug(); toast('Esse CNPJ já está na carteira'); MP.sel = ja.id; desenhar(); return; }
+async function addSug(d, opt) {
+  opt = opt || {};
+  const x = MP.sug.get(d); if (!x) return null;
+  const ja = naCarteira(d); if (ja) { MP.sug.delete(d); saveSug(); if (!opt.quiet) { toast('Esse CNPJ já está na carteira'); MP.sel = ja.id; desenhar(); } return null; }
   const j = x.j, a = x.ia;
   const socios = (j.qsa || []).map(q => q.nome_socio ? tcase(q.nome_socio) + (q.qualificacao_socio ? ` — ${q.qualificacao_socio}` : '') : '').filter(Boolean);
   const rua = tcase([j.descricao_tipo_logradouro, j.logradouro].filter(Boolean).join(' ')), numero = j.numero && !/^s\/?n$/i.test(j.numero) ? String(j.numero) : '', cep = ppDig(j.cep);
   const pk = ppPorte(j), of = a && a.oferta && GN && GN.offers ? GN.offers.find(o => o.id === a.oferta) : null;
   const tel = pxCel(x.web && (x.web.whats || x.web.tel)) || pxTel(x.web && (x.web.whats || x.web.tel)) || pxTel(j.ddd_telefone_1) || pxTel(j.ddd_telefone_2);
-  const obs = [j.cnae_fiscal_descricao ? 'Atividade (CNAE): ' + j.cnae_fiscal_descricao : '', pk && PORTE[pk] ? `Porte: ${PORTE[pk][0]}, ${PORTE[pk][1]}` : '',
+  const ramo = ramoDe(x);
+  const obs = [ramo ? 'Ramo: ' + ramo : '', j.cnae_fiscal_descricao ? 'Atividade (CNAE): ' + j.cnae_fiscal_descricao : '', pk && PORTE[pk] ? `Porte: ${PORTE[pk][0]}, ${PORTE[pk][1]}` : '',
     a && a.tpv ? `TPV estimado pela IA: ${a.tpv}` : '', a ? `Potencial (IA): ${a.potencial}/100 · ${a.porque}` : '',
     ...(x.soc || []).map(s => (s.net === 'instagram' ? 'Instagram' : 'Facebook') + ': ' + s.url),
-    'Encontrado no Mapa pelo Prospector IA (base da Receita).'].filter(Boolean).join('\n');
+    indAtiva(x) || opt.data ? `Indicação de visita do Prospector IA${opt.data ? ' para ' + fmtDate(opt.data) : ''}.` : 'Encontrado no Mapa pelo Prospector IA (base da Receita).'].filter(Boolean).join('\n');
+  const exato = x.p && (x.p.q === 'endereco' || x.p.q === 'exato');
   const l = leadBase({ nome: nomeJ(j), cnpj: cnpjMask(d), razao: tcase(j.razao_social || ''), socios: socios.join('\n'),
     decisor: socios[0] ? socios[0].split(' — ')[0] : '', email: String(j.email || '').toLowerCase(), contato: socios[0] ? socios[0].split(' — ')[0].split(' ')[0] : '',
     telefone: fmtTel(tel || ''), tpv: (a && a.tpvMin) || 0, segmento: x.seg || '', cep: cep.length === 8 ? cepMask(cep) : '', rua, numero,
     endereco: rua + (numero ? ', ' + numero : ''), bairro: ppBairro(j.bairro || ''), cidade: tcase(j.municipio || ''),
-    lat: x.p && x.p.q !== 'rua' ? +x.p.lat.toFixed(6) : null, lng: x.p && x.p.q !== 'rua' ? +x.p.lng.toFixed(6) : null, obs,
+    lat: exato ? +x.p.lat.toFixed(6) : null, lng: exato ? +x.p.lng.toFixed(6) : null, obs,
     instagram: ((x.soc || []).find(s => s.net === 'instagram') || {}).url || '' });
+  if (indAtiva(x) || opt.data) l.indicacao = (x.ind && x.ind.de) || today();
+  if (opt.data) { l.proxData = opt.data; l.proxTipo = 'Visita'; }
   if (a) {
     l.potencial = a.potencial;
     l.ia = { texto: [`## Leitura do caso\n${a.porque}${a.sobre ? '\n' + a.sobre : ''}${a.tpv ? '\nTPV estimado: ' + a.tpv : ''}`,
@@ -822,11 +930,177 @@ async function addSug(d) {
   try {
     await store.save(l);
     MP.sug.delete(d); saveSug();
-    MP.on.pot = true; MP.sel = l.id;
-    toast(l.nome + ' adicionado à carteira (pin azul)');
-    setTimeout(desenhar, 150);
-  } catch (e) { toast('Não foi possível salvar'); }
+    if (!opt.quiet) {
+      MP.on[catDe(l)] = true; MP.sel = l.id;
+      toast(opt.data ? `Visita na agenda ${quandoTxt(opt.data)}: ${l.nome}` : l.nome + ' adicionado à carteira');
+      setTimeout(desenhar, 150);
+    }
+    return l;
+  } catch (e) { if (!opt.quiet) toast('Não foi possível salvar'); return null; }
 }
+function dataDaVisita(x) { return x && x.ind && x.ind.dia >= today() ? x.ind.dia : diaUtil(today()); }
+async function agendarTodas() {
+  const L = [...MP.sug.values()].filter(indAtiva);
+  if (!L.length) { toast('Nenhuma indicação para mandar'); return; }
+  let n = 0;
+  for (const x of L) { if (await addSug(x.d, { data: dataDaVisita(x), quiet: true })) n++; }
+  toast(n ? `${n} visita${n > 1 ? 's' : ''} na agenda` : 'Não foi possível salvar');
+  refresh(); miniAtualizar();
+}
+
+/* ---------- indicações de visita automáticas ---------- */
+const ICFG = 'vc-ind-cfg', ILAST = 'vc-ind-last';
+function icfg() {
+  let o = {}; try { o = JSON.parse(localStorage.getItem(ICFG) || '{}') || {}; } catch (e) {}
+  return { freq: ['dia', 'semana', 'off'].includes(o.freq) ? o.freq : 'dia', n: [5, 10, 15].includes(+o.n) ? +o.n : 10, agenda: !!o.agenda };
+}
+function icfgSet(p) { try { localStorage.setItem(ICFG, JSON.stringify({ ...icfg(), ...p })); } catch (e) {} }
+function periodoInd(freq) {
+  const t = today(), w = new Date(t + 'T12:00').getDay();
+  if (freq === 'semana') {
+    const seg = w === 0 ? addDays(t, 1) : w === 6 ? addDays(t, 2) : addDays(t, -(w - 1));
+    return { key: 's:' + seg, de: w === 0 || w === 6 ? seg : t, ate: addDays(seg, 4) };
+  }
+  const d = diaUtil(t); return { key: 'd:' + d, de: d, ate: d };
+}
+/* onde procurar: bairros do roteiro e da agenda do período; sem roteiro, roda entre os bairros da carteira */
+function areasAlvo(per) {
+  const B = {}, soma = (b, n) => { b = (b || '').trim(); if (b) B[b] = (B[b] || 0) + n; };
+  (state.rot || []).forEach(r => { if (r.data >= per.de && r.data <= per.ate) { const l = find(r.leadId); if (l) soma(l.bairro, 3); } });
+  (state.leads || []).forEach(l => { if (isOpen(l) && l.proxData >= per.de && l.proxData <= per.ate) soma(l.bairro, 2); });
+  let L = Object.entries(B).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+  if (!L.length) {
+    const C = {}; (state.leads || []).forEach(l => { const b = (l.bairro || '').trim(); if (b) C[b] = (C[b] || 0) + (l.etapa === 'fechado' ? 2 : 1); });
+    const top = Object.entries(C).sort((a, b) => b[1] - a[1]).map(e => e[0]).slice(0, 10);
+    if (top.length) { const k = Math.floor(Date.parse(per.de + 'T12:00') / 864e5) % top.length; L = [top[k], top[(k + 1) % top.length]]; }
+  }
+  if (!L.length) L = ['Centro'];
+  return [...new Set(L)].slice(0, 3);
+}
+async function gerarInd(manual) {
+  if (MP.ind.busy) return;
+  const cfg = icfg(), per = periodoInd(cfg.freq === 'semana' ? 'semana' : 'dia');
+  if (!temBase()) { if (manual) toast('A base da Receita não está disponível agora.'); return; }
+  try { localStorage.setItem(ILAST, per.key); } catch (e) {}
+  const bairros = areasAlvo(per), cidade = cidadeTop();
+  const st = t => { MP.ind.msg = t; miniAtualizar(); if (MP.pxOpen) cartao(); };
+  MP.ind = { busy: true, msg: '', err: '' };
+  st(`Prospector escolhendo as indicações em ${bairros.join(', ')}…`);
+  try {
+    const R = await buscarBase(segsAlvo(4).map(s => ({ cn: PX_SEG[s], seg: s })), { municipio: pxNorm(cidade), bairros: bairros.map(pxNorm), tel: true, limite: Math.max(24, cfg.n * 3) });
+    if (!R.length) throw Object.assign(new Error('vazio'), { vazio: true });
+    const C = R.map(({ it, seg }) => sugDe(it, seg));
+    st(`Estimando TPV e ramo de ${C.length} empresas…`);
+    await rankIA(C, bairros.join(', ') + ', ' + cidade);
+    const porte = { demais: 40, epp: 30, me: 20, mei: 5 };
+    const nota = x => x.ia ? x.ia.potencial : (porte[ppPorte(x.j)] || 10) + (x.nb ? 10 : 0);
+    const escolha = C.sort((a, b) => nota(b) - nota(a)).slice(0, cfg.n);
+    const dias = []; for (let d = per.de; d <= per.ate; d = addDays(d, 1)) { const w = new Date(d + 'T12:00').getDay(); if (w !== 0 && w !== 6) dias.push(d); }
+    if (!dias.length) dias.push(per.de);
+    escolha.sort((a, b) => String(a.j.bairro || '').localeCompare(String(b.j.bairro || '')));
+    const porDia = Math.ceil(escolha.length / dias.length), Cn = centros();
+    escolha.forEach((x, i) => {
+      x.ind = { de: per.de, ate: per.ate, dia: dias[Math.min(dias.length - 1, Math.floor(i / porDia))], key: per.key };
+      const kb = 'b:' + nrm(ppBairro(x.j.bairro || '')) + '|' + nrm(tcase(x.j.municipio || '') || cidade);
+      if (Cn[kb]) x.p = { ...espalha(Cn[kb], x.d, 1.5), q: 'aprox' };
+      MP.sug.set(x.d, x);
+    });
+    MP.on.ind = true; saveSug();
+    let ag = 0;
+    if (cfg.agenda) { for (const x of escolha) { if (await addSug(x.d, { data: x.ind.dia, quiet: true })) ag++; } }
+    else geoFila(escolha, null);
+    MP.ind = { busy: false, msg: '', err: '', n: escolha.length };
+    toast(cfg.agenda ? `Prospector: ${ag} visita${ag !== 1 ? 's' : ''} indicada${ag !== 1 ? 's' : ''} na sua agenda` : `Prospector: ${escolha.length} indicações de visita no mapa (pins roxos)`);
+  } catch (e) {
+    try { if (!e.vazio) localStorage.removeItem(ILAST); } catch (_) {}
+    MP.ind = { busy: false, msg: '', err: e.vazio ? `Não achei empresas novas em ${bairros.join(', ')}. Tente "Gerar indicações agora" depois de montar o roteiro.` : 'Não consegui gerar as indicações agora. Tento de novo na próxima vez que você abrir o app.' };
+  }
+  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+}
+function autoInd() {
+  const cfg = icfg(); if (cfg.freq === 'off' || MP.ind.busy || MP.indTentou) return;
+  if (!state.ready || state.local) return;
+  if (typeof VCS === 'undefined' || !VCS.session || !VCS.session() || !temBase()) return;
+  const per = periodoInd(cfg.freq); let last = ''; try { last = localStorage.getItem(ILAST) || ''; } catch (e) {}
+  if (last === per.key) return;
+  if (cfg.freq === 'dia') { const w = new Date(today() + 'T12:00').getDay(); if (w === 0 || w === 6) return; }
+  MP.indTentou = true;
+  setTimeout(() => gerarInd(false), 4000);
+}
+
+/* ---------- minimapa no Início ---------- */
+function indicacoes() {        // indicações ativas: sugestões roxas + clientes indicados ainda não visitados
+  const S = sugs().filter(indAtiva).map(x => ({ id: 's:' + x.d, nome: nomeJ(x.j), ramo: ramoDe(x), tpv: x.ia && x.ia.tpv || '', bairro: ppBairro(x.j.bairro || ''), dia: x.ind.dia, pot: x.ia ? x.ia.potencial : 0, ag: false }));
+  const L = (state.leads || []).filter(l => indLead(l)).map(l => ({ id: l.id, nome: l.nome, ramo: (/Ramo: (.+)/.exec(l.obs || '') || [])[1] || segName(l.segmento) || '', tpv: +l.tpv ? '~' + M(+l.tpv) : '', bairro: l.bairro || '', dia: l.proxData || l.indicacao, pot: +l.potencial || 0, ag: !!l.proxData }));
+  return [...S, ...L].sort((a, b) => String(a.dia).localeCompare(String(b.dia)) || b.pot - a.pot);
+}
+function miniLista() {
+  const I = indicacoes(), soS = I.filter(i => !i.ag).length, hj = I.filter(i => i.dia <= today());
+  let h = '';
+  if (MP.ind.busy) h += `<div class="thinking"><i></i>${esc(MP.ind.msg || 'Prospector escolhendo as indicações…')}</div>`;
+  if (I.length) {
+    const V = (hj.length ? hj : I).slice(0, 3);
+    h += `<div class="card"><div class="card-h"><h2 style="color:${COR.ind}">◆ Indicações de visita <span class="count">${I.length}</span></h2>${soS ? '<button type="button" class="lnk" data-mpagtodas>Mandar para a agenda</button>' : ''}</div>
+      <div class="list">${V.map(i => `<button type="button" class="row" data-mpind="${esc(i.id)}"><span class="av" style="background:${COR.ind};color:#fff">◆</span><span class="main"><span class="t">${esc(i.nome)}</span><span class="s">${esc([i.ramo, i.tpv ? 'TPV ' + i.tpv : '', i.bairro, i.ag ? 'na agenda ' + quandoTxt(i.dia) : i.dia > today() ? quandoTxt(i.dia) : ''].filter(Boolean).join(' · '))}</span></span>${ic('chev', 18)}</button>`).join('')}</div>
+      ${I.length > V.length ? `<button type="button" class="lnk" data-go="mapa">Ver todas no mapa</button>` : ''}</div>`;
+  } else if (MP.ind.err) h += `<div class="hint">${esc(MP.ind.err)}</div>`;
+  return h;
+}
+async function miniAtualizar(re) {
+  const M0 = MP.mini; if (!M0 || !M0.el.isConnected) return;
+  const { R } = lista(), S = sugs().filter(x => indAtiva(x) && x.p);
+  const nInd = indicacoes().length;
+  const sub = $m('mpMiniSub');
+  if (sub) sub.textContent = MP.ind.busy ? 'Prospector trabalhando…' : `${R.length} cliente${R.length !== 1 ? 's' : ''}${nInd ? ` · ${nInd} indicaç${nInd > 1 ? 'ões' : 'ão'} de visita` : ''}`;
+  const li = $m('mpMiniInd'); if (li) { const h = miniLista(); li.innerHTML = h; li.hidden = !h; }
+  if (!M0.map) {
+    if (M0.loading) return;
+    M0.loading = true;
+    try { await lib(); } catch (e) { M0.loading = false; return; }
+    M0.loading = false;
+    if (!M0.el.isConnected || M0.map) return;
+    const L = window.L;
+    M0.map = L.map('mpMiniMap', { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, maxZoom: 18 })
+      .setView([CENTRO.lat, CENTRO.lng], 13);
+    M0.map.attributionControl.setPrefix(false);
+    const b = BASES.ruas; L.tileLayer(b[1], b[2]).addTo(M0.map);
+    M0.layer = L.layerGroup().addTo(M0.map);
+    M0.sig = ''; re = true;
+  }
+  if (re) M0.map.invalidateSize();
+  const P = R.map(x => ({ k: x.l.id, cat: x.cat, lat: x.p.lat, lng: x.p.lng })).concat(S.map(x => ({ k: x.d, cat: 'ind', lat: x.p.lat, lng: x.p.lng })));
+  const sig = P.map(p => p.k + p.cat + p.lat.toFixed(4) + p.lng.toFixed(4)).join('|');
+  if (sig === M0.sig) return;
+  M0.sig = sig;
+  const L = window.L;
+  M0.layer.clearLayers();
+  P.sort((a, b) => (a.cat === 'ind') - (b.cat === 'ind')).forEach(p => L.circleMarker([p.lat, p.lng], { radius: p.cat === 'ind' ? 7 : 5, color: '#fff', weight: 2, fillColor: COR[p.cat], fillOpacity: 1, interactive: false }).addTo(M0.layer));
+  const foco = P.filter(p => p.cat === 'ind'), abertos = P.filter(p => p.cat !== 'fech' && p.cat !== 'perd');
+  const F = (foco.length ? foco : abertos.length ? abertos : P).map(p => [p.lat, p.lng]);
+  if (F.length > 1) M0.map.fitBounds(F, { padding: [28, 28], maxZoom: 15, animate: false });
+  else if (F.length) M0.map.setView(F[0], 15, { animate: false });
+}
+function miniMount() {
+  const v = $m('v_home'), hero = v && v.querySelector('.hero');
+  if (!hero || !state.ready) return;
+  estilos();
+  if (!MP.mini) {
+    const el = document.createElement('div'); el.className = 'mpmini';
+    el.innerHTML = `<div class="mpmini-map" data-go="mapa" role="button" tabindex="0" aria-label="Abrir o mapa"><div id="mpMiniMap"></div>
+      <div class="mpmini-top"><b>Mapa</b><span id="mpMiniSub"></span></div><span class="mpmini-open">Abrir ${ic('chev', 15)}</span></div><div id="mpMiniInd"></div>`;
+    MP.mini = { el, map: null, layer: null, sig: '' };
+  }
+  const re = MP.mini.el.previousElementSibling !== hero;
+  if (re) hero.after(MP.mini.el);
+  miniAtualizar(re);
+  autoInd();
+}
+(function () {                 // depois de cada desenho do Início, recoloca o minimapa abaixo do resumo
+  const orig = window.renderHome;
+  if (typeof orig !== 'function' || orig.__mp) return;
+  const novo = function () { const r = orig.apply(this, arguments); try { miniMount(); } catch (e) { console.error(e); } return r; };
+  novo.__mp = true; window.renderHome = novo;
+})();
 
 /* ---------- comércios da rua (OpenStreetMap) ---------- */
 const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
@@ -986,7 +1260,7 @@ async function comAdd() {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mpclr],[data-mpsadd],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -996,23 +1270,34 @@ document.addEventListener('click', e => {
   else if (d.mpfixno !== undefined) { fimAjuste(); desenhar(); }
   else if (d.mpsem !== undefined) { MP.semOpen = !MP.semOpen; semLocal(); }
   else if (d.mppxgo !== undefined) pxBuscar();
-  else if (d.mppxno !== undefined) { MP.pxOpen = false; desenhar(); }
-  else if (d.mpclr !== undefined) { if (confirm('Tirar do mapa todas as sugestões do Prospector?')) { MP.sug.clear(); saveSug(); MP.pxOpen = false; desenhar(); } }
+  else if (d.mppxno !== undefined) { if (MP.px.busy) MP.px.parar = true; MP.pxOpen = false; MP.px.err = ''; desenhar(); }
+  else if (d.mppxstop !== undefined) { MP.px.parar = true; MP.px.passo = 'Parando…'; cartao(); }
+  else if (d.mpclr !== undefined) { if (confirm('Tirar do mapa todas as sugestões e indicações do Prospector?')) { MP.sug.clear(); saveSug(); MP.pxOpen = false; desenhar(); miniAtualizar(); } }
   else if (d.mpsadd) addSug(d.mpsadd);
+  else if (d.mpsag) { const x = MP.sug.get(d.mpsag); if (x) addSug(d.mpsag, { data: dataDaVisita(x) }); }
   else if (d.mpsia) pesquisaCompleta(d.mpsia);
   else if (d.mpscopy) { const x = MP.sug.get(d.mpscopy); if (x && x.ia && x.ia.msg) navigator.clipboard.writeText(x.ia.msg).then(() => toast('Mensagem copiada'), () => toast('Não consegui copiar')); }
-  else if (d.mpsdesc) { MP.desc.add(d.mpsdesc); MP.sug.delete(d.mpsdesc); saveSug(); MP.sel = null; toast('Sugestão descartada. O Prospector não vai mostrar de novo.'); desenhar(); }
+  else if (d.mpsdesc) { MP.desc.add(d.mpsdesc); MP.sug.delete(d.mpsdesc); saveSug(); MP.sel = null; toast('Descartado. O Prospector não vai mostrar de novo.'); desenhar(); miniAtualizar(); }
   else if (d.mpccnpj !== undefined) comCnpj();
   else if (d.mpcpick !== undefined) { const pk = MP.com.pick, c = pk && MP.com.items.get(pk.id), it = pk && pk.list && pk.list[+d.mpcpick]; if (c && it) virarSug(it, c); }
   else if (d.mpcadd !== undefined) comAdd();
+  else if (d.mpindgo !== undefined) gerarInd(true);
+  else if (d.mpagtodas !== undefined) agendarTodas();
+  else if (d.mpind) { MP.on.ind = true; MP.per = 'tudo'; MP.seg = ''; MP.pxOpen = false; MP.foco = d.mpind; MP.sel = d.mpind; go('mapa'); }
   else if (d.mpfix) ajustar(d.mpfix);
   else if (d.mpver) { try { closeSheet('sDetail'); } catch (err) {} window.mpFoco(d.mpver); go('mapa'); }
+});
+document.addEventListener('change', e => {
+  const t = e.target, id = t && t.id;
+  if (id === 'mpIndFreq') { icfgSet({ freq: t.value }); MP.indTentou = false; cartao(); }
+  else if (id === 'mpIndN') icfgSet({ n: +t.value });
+  else if (id === 'mpIndAg') icfgSet({ agenda: t.checked });
 });
 
 /* ---------- ligações com o app ---------- */
 function refresh() {
   clearTimeout(MP.tRef);
-  MP.tRef = setTimeout(() => { if (state.view === 'mapa' && !MP.fix) desenhar(); }, 120);
+  MP.tRef = setTimeout(() => { if (state.view === 'mapa' && !MP.fix) desenhar(); else if (state.view === 'home') miniAtualizar(); }, 120);
 }
 window.mpOpen = async function () {
   montar();
@@ -1022,11 +1307,11 @@ window.mpOpen = async function () {
   setTimeout(() => { if (MP.map) MP.map.invalidateSize(); }, 60);
   setTimeout(() => { if (MP.map) MP.map.invalidateSize(); }, 450);
   desenhar();
-  if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else ajustar(id); }, 80); }
+  if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else if (!String(id).startsWith('s:')) ajustar(id); }, 80); }
   localizar();
   /* sugestões salvas que ainda não ganharam ponto */
-  const falta = [...MP.sug.values()].filter(x => !x.p && x.geo !== 'miss');
-  if (falta.length && !MP.px.busy) (async () => { for (const x of falta) { if (state.view !== 'mapa') break; const p = await geoSug(x, null); if (p === 'pare') break; if (p) x.p = p; else x.geo = 'miss'; saveSug(); refresh(); } })();
+  const falta = [...MP.sug.values()].filter(x => (!x.p || x.p.q === 'aprox') && x.geo !== 'miss');
+  if (falta.length) geoFila(falta, null);
 };
 window.mpRefresh = refresh;
 window.mpFoco = function (id) {          // abre o mapa já no pin do cliente (botão da ficha)
@@ -1035,4 +1320,5 @@ window.mpFoco = function (id) {          // abre o mapa já no pin do cliente (b
   MP.on[cat] = true; if (MP.seg && l.segmento !== MP.seg) MP.seg = ''; MP.per = 'tudo';
   fimAjuste(); MP.pxOpen = false; MP.foco = id; MP.sel = id;
 };
+setTimeout(() => { try { if (state.view === 'home') miniMount(); } catch (e) {} }, 0);
 })();
