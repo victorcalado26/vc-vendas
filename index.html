@@ -1743,7 +1743,7 @@ function renderTabs(){
   $('tabs').innerHTML=T.map(([k,i,n])=>`<button class="tab" data-go="${k}" aria-current="${state.view===k?'page':'false'}">${ic(i,24)}${n}</button>`).join('');
   ['home','agenda','roteiro','clientes','carteira','taxas','metas','perfil','prospectar','assistente','agentes','posvenda','gestor','mapa'].forEach(k=>{const e=$('v_'+k);if(e)e.hidden=k!==state.view});
 }
-function go(v){const ch=state.view!==v,a=TAB_ORD.indexOf(state.view),b2=TAB_ORD.indexOf(v);document.documentElement.style.setProperty('--dx',(b2>=a?18:-18)+'px');state.view=v;renderTabs();window.scrollTo(0,0);if(ch&&v==='taxas')cpRender();if(v==='prospectar')ppInit();if(v==='assistente')renderAssist();if(v==='agentes')agRender();if(v==='mapa'&&window.mpOpen)mpOpen();if(ch)enterAnim(v)}
+function go(v){try{sessionStorage.setItem('vc-view',v)}catch(e){}const ch=state.view!==v,a=TAB_ORD.indexOf(state.view),b2=TAB_ORD.indexOf(v);document.documentElement.style.setProperty('--dx',(b2>=a?18:-18)+'px');state.view=v;renderTabs();window.scrollTo(0,0);if(ch&&v==='taxas')cpRender();if(v==='prospectar')ppInit();if(v==='assistente')renderAssist();if(v==='agentes')agRender();if(v==='mapa'&&window.mpOpen)mpOpen();if(ch)enterAnim(v)}
 function greet(){const h=new Date().getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}
 const userName=()=>CFG.nome||'Victor';
 function gcalUrl(title,date,time,details,loc){
@@ -4330,7 +4330,13 @@ function vcLinha(){const sem=VC_SEMANA[new Date().getDay()];if(!state.ready||!st
     return c.open.length?'Funil em dia. Hora de prospectar.':sem}catch(e){return sem}}
 
 /* abertura animada */
-(function vcSplash(){const reduce=!motionOK(),sp=document.createElement('div');sp.id='vcSplash';sp.setAttribute('aria-hidden','true');
+/* memória de app aberto: a abertura só aparece quando o app começa do zero.
+   Ao recarregar, ou quando o Android recarrega o app que estava em segundo plano, volta direto para a tela em que você estava. */
+const VC_VOLTA=(()=>{try{const n=performance.getEntriesByType('navigation')[0];return sessionStorage.getItem('vc-aberto')==='1'||!!(n&&(n.type==='reload'||n.type==='back_forward'))}catch(e){return false}})();
+try{sessionStorage.setItem('vc-aberto','1')}catch(e){}
+if(VC_VOLTA){let v='';try{v=sessionStorage.getItem('vc-view')||''}catch(e){}
+  if(v&&v!=='home'&&$('v_'+v)){let n=0;const w=()=>{if(state.ready){try{if(state.view==='home')go(v)}catch(e){}}else if(n++<60)setTimeout(w,150)};setTimeout(w,60)}}
+(function vcSplash(){if(VC_VOLTA)return;const reduce=!motionOK(),sp=document.createElement('div');sp.id='vcSplash';sp.setAttribute('aria-hidden','true');
   sp.innerHTML=`<div class="vcsp-in"><div class="vcsp-ring"></div>${vcLogo(112,true)}<div class="vcsp-nm">VC Vendas Smart</div><div class="vcsp-tg">${VC_TAG}</div><div class="vcsp-ln" id="vcspLn"></div></div>`;
   document.body.appendChild(sp);const t0=Date.now();let done=false,shown=false;
   const showLine=()=>{if(shown)return;const e=$('vcspLn');if(!e)return;shown=true;e.textContent=vcLinha();e.classList.add('on')};
