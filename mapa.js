@@ -38,6 +38,8 @@ const PERIODOS = [['tudo', 'Todos os clientes'], ['hoje', 'Visitados hoje'], ['7
 const PB = { s: -8.4, n: -6.0, w: -38.9, e: -34.7 };
 const GELO = '❄︎';
 const BASES = {
+  elegante: ['Mapa elegante', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }],
   ruas: ['Ruas e comércios', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }],
   limpo: ['Mapa simples (Esri)', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
@@ -50,7 +52,7 @@ const IC_EST = '<path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-
 
 const MP = {
   map: null, cl: null, me: null, fix: null, built: false, lib: null, fitted: false, tiles: null,
-  base: 'ruas',
+  base: 'elegante',
   on: { ind: true, pot: true, neg: true, fech: true, perd: true, sug: true }, per: 'tudo', seg: '',
   sel: null, pts: new Map(), sem: [], semOpen: false, tRef: 0, geo: { busy: false },
   sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null, passo: '', err: '', parar: false },
@@ -61,7 +63,7 @@ const MP = {
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dig = s => String(s || '').replace(/\D/g, '');
-try { MP.base = localStorage.getItem('vc-mapa-base') === 'limpo' ? 'limpo' : 'ruas'; } catch (e) {}
+try { const b = localStorage.getItem('vc-mapa-base2'); MP.base = BASES[b] ? b : 'elegante'; } catch (e) {}
 
 /* ---------- cache de endereços já localizados (fica no aparelho) ---------- */
 const GKEY = 'vc-geo-cache-v1';
@@ -241,14 +243,6 @@ function estilos() {
 .mpsem .btn{flex:0 0 auto}
 .leaflet-container a.btn{color:inherit}
 .leaflet-control-attribution{font-size:10px}
-.mpmini{display:flex;flex-direction:column;gap:12px}
-.mpmini-map{position:relative;height:200px;border-radius:24px;overflow:hidden;background:#E9ECEF;cursor:pointer;box-shadow:var(--shadow);isolation:isolate}
-#mpMiniMap{position:absolute;inset:0;background:#E9ECEF}
-.mpmini-top{position:absolute;left:10px;top:10px;z-index:500;background:rgba(255,255,255,.94);border-radius:14px;padding:7px 11px;display:flex;flex-direction:column;gap:1px;color:#1C1517;box-shadow:0 4px 12px rgba(28,21,23,.15);max-width:calc(100% - 110px);pointer-events:none}
-.mpmini-top b{font:700 15px/1.2 var(--fd)}
-.mpmini-top span{font-size:12px;color:#5F555A}
-.mpmini-open{position:absolute;right:10px;top:10px;z-index:500;background:#1C1517;color:#fff;border-radius:999px;padding:7px 10px 7px 13px;font-size:13px;font-weight:700;display:flex;align-items:center;gap:2px;pointer-events:none}
-.mpmini .leaflet-control-attribution{font-size:9px}
 .mpsec{background:var(--surface);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .mpsec>b{font-size:14px}
 .mpsec>span{font-size:12.5px;color:var(--muted)}
@@ -303,6 +297,58 @@ function estilos() {
 .mpsols b{font-size:14px}
 .mpsols span{font-size:12.5px;color:var(--ink2)}
 .mpsols em{font-style:normal;font-size:12.5px;font-weight:700;color:#17803D}
+.mpmini{display:flex;flex-direction:column;gap:10px}
+.mpmini-map{position:relative;height:250px;border-radius:26px;overflow:hidden;background:#E9EBEE;box-shadow:0 1px 2px rgba(28,21,23,.05),0 14px 34px -16px rgba(28,21,23,.35);isolation:isolate}
+#mpMiniMap{position:absolute;inset:0;background:#EEF0F2;cursor:pointer;transition:opacity .5s ease}
+.mpmini-map.carregando #mpMiniMap{opacity:0}
+.mpmini-map:after{content:'';position:absolute;inset:0;pointer-events:none;z-index:400;background:linear-gradient(180deg,rgba(255,255,255,.55) 0,rgba(255,255,255,0) 32%,rgba(255,255,255,0) 72%,rgba(255,255,255,.35) 100%)}
+.mpmini-load,.mpwrap>.mpmini-load{position:absolute;inset:0;z-index:450;display:none;align-items:center;justify-content:center;gap:10px;font-size:13px;font-weight:600;color:#5F555A;background:linear-gradient(100deg,#ECEEF1 30%,#F6F7F9 50%,#ECEEF1 70%);background-size:300% 100%;animation:mpshim 1.4s linear infinite}
+.mpmini-map .mpmini-load{padding-right:72px}
+.mpmini-load i{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(28,21,23,.15);border-top-color:#C8102E;animation:mpspin .8s linear infinite}
+.carregando>.mpmini-load{display:flex}
+.mpmini-map.erro .mpmini-load{display:flex;animation:none}
+.mpmini-map.erro .mpmini-load i{display:none}
+.mpmini-top{position:absolute;left:12px;top:12px;z-index:500;display:flex;flex-direction:column;gap:1px;color:#1C1517;background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,.7);border-radius:16px;padding:8px 12px;box-shadow:0 6px 18px rgba(28,21,23,.12);max-width:calc(100% - 120px);cursor:pointer}
+.mpmini-top b{font:800 15px/1.2 var(--fd);letter-spacing:-.02em}
+.mpmini-top span{font-size:12px;color:#5F555A;font-weight:600}
+.mpmini-open{position:absolute;right:12px;top:12px;z-index:500;width:40px;height:40px;border-radius:14px;border:0;display:grid;place-items:center;color:#fff;background:#1C1517;box-shadow:0 6px 16px rgba(28,21,23,.3);cursor:pointer}
+.mpmini-side{position:absolute;right:12px;bottom:14px;z-index:500;display:flex;flex-direction:column;gap:4px;padding:5px;border-radius:18px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,.7);box-shadow:0 8px 22px rgba(28,21,23,.16)}
+.mpmini-side button{border:0;background:transparent;color:#1C1517;border-radius:13px;width:66px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:700 10px/1 var(--f)}
+.mpmini-side button.px{background:#2563C9;color:#fff}
+.mpmini-side button:active{transform:scale(.94)}
+.mpmini-cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;margin:0 -2px}
+.mpmini-cats::-webkit-scrollbar{display:none}
+.mpmc{flex:0 0 auto;display:flex;align-items:center;gap:7px;border:0;border-radius:999px;background:var(--surface);color:var(--ink);padding:8px 12px 8px 10px;font:600 13px/1 var(--f);box-shadow:var(--shadow);cursor:pointer;white-space:nowrap}
+.mpmc i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
+.mpmc b{font-weight:800;color:var(--ink2)}
+.mpmc-v{font-size:13px;color:var(--muted);padding:6px 2px}
+.mpmd{display:block;width:12px;height:12px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 2px 6px rgba(28,21,23,.35);box-sizing:border-box}
+.mpmd.ind{width:14px;height:14px;margin:-1px}
+.mpmini .leaflet-control-attribution{font-size:8.5px;background:rgba(255,255,255,.6)!important}
+.mpmini .leaflet-tile-pane,.mpwrap.elegante .leaflet-tile-pane{filter:grayscale(.3) saturate(.65) brightness(1.05) contrast(.93)}
+.mpwrap{box-shadow:0 1px 2px rgba(28,21,23,.05),0 14px 34px -16px rgba(28,21,23,.35)}
+.mpwrap.carregando #mpMap{opacity:0}
+#mpMap{transition:opacity .5s ease}
+.mpfab{gap:3px!important;padding:5px;border-radius:19px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,.7);box-shadow:0 8px 24px rgba(28,21,23,.18)}
+.mpfab button{width:42px!important;height:42px!important;border-radius:13px!important;background:transparent!important;color:#1C1517!important;box-shadow:none!important}
+.mpfab button.nv{background:#1C1517!important;color:#fff!important}
+.mpfab button.px{background:#2563C9!important;color:#fff!important}
+.mpfab button.on{background:#2563C9!important;color:#fff!important}
+.mpfab button.px.on{background:#1C1517!important}
+.mpfab button:active{transform:scale(.94)}
+.mpcard{-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+@keyframes mpshim{0%{background-position:100% 0}100%{background-position:0 0}}
+@keyframes mpspin{to{transform:rotate(360deg)}}
+@keyframes mppop{0%{transform:scale(0);opacity:0}70%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+@keyframes mpdrop{0%{transform:translateY(-16px) rotate(-45deg) scale(.5);opacity:0}100%{transform:rotate(-45deg);opacity:1}}
+@keyframes mppulse{0%{transform:scale(.8);opacity:.7}100%{transform:scale(1.9);opacity:0}}
+@media (prefers-reduced-motion:no-preference){
+.mpmd.entra{animation:mppop .5s cubic-bezier(.2,.9,.3,1.2) var(--d,0ms) both}
+.mpmd.ind:before{content:'';position:absolute;inset:-2px;border-radius:50%;background:var(--c);animation:mppulse 2.2s ease-out infinite;z-index:-1}
+.mpanim .mpin{animation:mpdrop .5s cubic-bezier(.2,.9,.3,1.3) both}
+.mpin.pulse:before{content:'';position:absolute;inset:-3px;border-radius:50% 50% 50% 0;border:2px solid var(--c);animation:mppulse 2.2s ease-out infinite;pointer-events:none}
+}
+.mpmd{position:relative}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -320,7 +366,8 @@ function montar() {
       <select class="mpsel" id="mpSeg" aria-label="Segmento"></select>
       <select class="mpsel" id="mpRel" aria-label="Filtro dos relatórios"></select>
     </div>
-    <div class="mpwrap" id="mpWrap">
+    <div class="mpwrap carregando" id="mpWrap">
+      <div class="mpmini-load"><i></i>Carregando o mapa…</div>
       <div id="mpMap" role="region" aria-label="Mapa dos clientes"></div>
       <div class="mpcross" id="mpCross" hidden></div>
       <div class="mpmsg" id="mpMsg" hidden></div>
@@ -355,14 +402,17 @@ function camada() {
   if (MP.tiles) MP.map.removeLayer(MP.tiles);
   MP.tiles = L.tileLayer(b[1], { detectRetina: false, ...b[2] }).addTo(MP.map);
   MP.tiles.bringToBack();
-  let falhas = 0;                 // se o mapa escolhido não carregar, volta sozinho para o de ruas
-  MP.tiles.on('tileerror', () => { if (++falhas === 6 && MP.base !== 'ruas') { MP.base = 'ruas'; try { localStorage.setItem('vc-mapa-base', 'ruas'); } catch (e) {} camada(); toast('O outro mapa não carregou. Voltei para o de ruas.'); } });
+  const w = $m('mpWrap'); if (w) w.classList.toggle('elegante', MP.base === 'elegante');
+  MP.tiles.once('load', () => { const x = $m('mpWrap'); if (x) x.classList.remove('carregando'); });
+  setTimeout(() => { const x = $m('mpWrap'); if (x) x.classList.remove('carregando'); }, 6000);
+  let falhas = 0;                 // se o mapa escolhido não carregar, volta sozinho para o elegante
+  MP.tiles.on('tileerror', () => { if (++falhas === 6 && MP.base === 'limpo') { MP.base = 'elegante'; try { localStorage.setItem('vc-mapa-base2', 'elegante'); } catch (e) {} camada(); toast('O outro mapa não carregou. Voltei para o mapa elegante.'); } });
   rotulos();
 }
 function trocarBase() {
   if (!MP.map) return;
-  MP.base = MP.base === 'ruas' ? 'limpo' : 'ruas';
-  try { localStorage.setItem('vc-mapa-base', MP.base); } catch (e) {}
+  MP.base = MP.base === 'elegante' ? 'ruas' : MP.base === 'ruas' ? 'limpo' : 'elegante';
+  try { localStorage.setItem('vc-mapa-base2', MP.base); } catch (e) {}
   camada(); toast(BASES[MP.base][0]);
 }
 function rotulos() {            // nome dos comércios em cima dos pontos (o mapa de ruas já escreve os nomes a partir do zoom 18)
@@ -373,7 +423,6 @@ function rotulos() {            // nome dos comércios em cima dos pontos (o map
 
 async function iniciarMapa() {
   if (MP.map) return true;
-  msg('Carregando o mapa…');
   try { await lib(); } catch (e) { msg('Não consegui carregar o mapa. Confira a internet e abra de novo.'); return false; }
   const L = window.L;
   if (!$m('mpMap') || MP.map) return !!MP.map;
@@ -405,7 +454,7 @@ async function iniciarMapa() {
 function pinIcon(cat, txt, o) {
   o = o || {};
   const s = o.sel ? 40 : 30, a = o.sel ? [20, 48] : [15, 36];
-  const cls = ['mpin', o.ap && 'ap', o.sel && 'sel', cat === 'sug' && 'sug', o.alto && 'alto', cat === 'perd' && 'gelo'].filter(Boolean).join(' ');
+  const cls = ['mpin', o.ap && 'ap', o.sel && 'sel', cat === 'sug' && 'sug', o.alto && 'alto', cat === 'perd' && 'gelo', cat === 'ind' && 'pulse'].filter(Boolean).join(' ');
   return window.L.divIcon({
     html: `<div class="${cls}" style="--c:${COR[cat]}"><b>${esc(txt)}</b>${o.vis ? '<em>✓</em>' : ''}</div>`,
     className: 'mpicon', iconSize: [s, s], iconAnchor: a
@@ -506,7 +555,10 @@ function desenhar() {
     mk.push(m);
   });
   if (MP.cl.addLayers) MP.cl.addLayers(mk); else mk.forEach(m => MP.cl.addLayer(m));
-  if (!MP.fitted) { MP.fitted = true; verTodos(false); }
+  if (!MP.fitted) {
+    MP.fitted = true; verTodos(false);
+    const w = $m('mpWrap'); if (w && mk.length) { w.classList.add('mpanim'); setTimeout(() => w.classList.remove('mpanim'), 1400); }
+  }
   comDesenhar();
   cartao();
 }
@@ -1202,22 +1254,28 @@ function miniLista() {
 }
 async function miniAtualizar(re) {
   const M0 = MP.mini; if (!M0 || !M0.el.isConnected) return;
-  const { R } = lista(), S = sugs().filter(x => indAtiva(x) && x.p);
-  const nInd = indicacoes().length;
+  const { R, sem } = lista(), S = sugs().filter(x => indAtiva(x) && x.p), todos = [...R, ...sem];
+  const nInd = indicacoes().length, abertos = todos.filter(x => isOpen(x.l)).length;
   const sub = $m('mpMiniSub');
-  if (sub) sub.textContent = MP.ind.busy ? 'Prospector trabalhando…' : `${R.length} cliente${R.length !== 1 ? 's' : ''}${nInd ? ` · ${nInd} indicaç${nInd > 1 ? 'ões' : 'ão'} de visita` : ''}`;
+  if (sub) sub.textContent = MP.ind.busy ? 'Prospector trabalhando…' : `${todos.length} cliente${todos.length !== 1 ? 's' : ''} · ${abertos} em aberto`;
+  const cnt = k => todos.filter(x => x.cat === k).length + (k === 'ind' ? S.length : 0);
+  const ch = $m('mpMiniCats');
+  if (ch) ch.innerHTML = CATS.filter(c => c[0] !== 'sug').map(([k, n, c]) => { const q = cnt(k); return q ? `<button type="button" class="mpmc" data-mpminicat="${k}" style="--c:${c}"><i></i>${esc(n.replace(/^[◆❄★] /, ''))}<b>${q}</b></button>` : ''; }).join('')
+    || `<span class="mpmc-v">Cadastre clientes para vê-los no mapa</span>`;
   const li = $m('mpMiniInd'); if (li) { const h = miniLista(); li.innerHTML = h; li.hidden = !h; }
   if (!M0.map) {
     if (M0.loading) return;
     M0.loading = true;
-    try { await lib(); } catch (e) { M0.loading = false; return; }
+    try { await lib(); } catch (e) { M0.loading = false; const w = M0.el.querySelector('.mpmini-map'); if (w) w.classList.add('erro'); return; }
     M0.loading = false;
     if (!M0.el.isConnected || M0.map) return;
     const L = window.L;
-    M0.map = L.map('mpMiniMap', { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, maxZoom: 18 })
+    M0.map = L.map('mpMiniMap', { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, maxZoom: 18, fadeAnimation: true, zoomAnimation: false })
       .setView([CENTRO.lat, CENTRO.lng], 13);
     M0.map.attributionControl.setPrefix(false);
-    const b = BASES.ruas; L.tileLayer(b[1], b[2]).addTo(M0.map);
+    const b = BASES.ruas, t = L.tileLayer(b[1], b[2]).addTo(M0.map);
+    const pronto = () => { const w = M0.el.querySelector('.mpmini-map'); if (w) w.classList.remove('carregando'); };
+    t.once('load', pronto); setTimeout(pronto, 5000);
     M0.layer = L.layerGroup().addTo(M0.map);
     M0.sig = ''; re = true;
   }
@@ -1225,13 +1283,16 @@ async function miniAtualizar(re) {
   const P = R.map(x => ({ k: x.l.id, cat: x.cat, lat: x.p.lat, lng: x.p.lng })).concat(S.map(x => ({ k: x.d, cat: 'ind', lat: x.p.lat, lng: x.p.lng })));
   const sig = P.map(p => p.k + p.cat + p.lat.toFixed(4) + p.lng.toFixed(4)).join('|');
   if (sig === M0.sig) return;
-  M0.sig = sig;
+  const primeira = !M0.sig; M0.sig = sig;
   const L = window.L;
   M0.layer.clearLayers();
-  P.sort((a, b) => (a.cat === 'ind') - (b.cat === 'ind')).forEach(p => L.circleMarker([p.lat, p.lng], { radius: p.cat === 'ind' ? 7 : 5, color: '#fff', weight: 2, fillColor: COR[p.cat], fillOpacity: 1, interactive: false }).addTo(M0.layer));
-  const foco = P.filter(p => p.cat === 'ind'), abertos = P.filter(p => p.cat !== 'fech' && p.cat !== 'perd');
-  const F = (foco.length ? foco : abertos.length ? abertos : P).map(p => [p.lat, p.lng]);
-  if (F.length > 1) M0.map.fitBounds(F, { padding: [28, 28], maxZoom: 15, animate: false });
+  P.sort((a, b) => (a.cat === 'ind') - (b.cat === 'ind')).forEach((p, i) => L.marker([p.lat, p.lng], {
+    interactive: false, keyboard: false,
+    icon: L.divIcon({ html: `<i class="mpmd${p.cat === 'ind' ? ' ind' : ''}${primeira ? ' entra' : ''}" style="--c:${COR[p.cat]};--d:${Math.min(i, 40) * 18}ms"></i>`, className: 'mpicon', iconSize: [14, 14], iconAnchor: [7, 7] })
+  }).addTo(M0.layer));
+  const foco = P.filter(p => p.cat === 'ind'), ab = P.filter(p => p.cat !== 'fech' && p.cat !== 'perd');
+  const F = (foco.length ? foco : ab.length ? ab : P).map(p => [p.lat, p.lng]);
+  if (F.length > 1) M0.map.fitBounds(F, { padding: [34, 34], maxZoom: 15, animate: false });
   else if (F.length) M0.map.setView(F[0], 15, { animate: false });
 }
 function miniMount() {
@@ -1239,9 +1300,20 @@ function miniMount() {
   if (!hero || !state.ready) return;
   estilos();
   if (!MP.mini) {
-    const el = document.createElement('div'); el.className = 'mpmini';
-    el.innerHTML = `<div class="mpmini-map" data-go="mapa" role="button" tabindex="0" aria-label="Abrir o mapa"><div id="mpMiniMap"></div>
-      <div class="mpmini-top"><b>Mapa</b><span id="mpMiniSub"></span></div><span class="mpmini-open">Abrir ${ic('chev', 15)}</span></div><div id="mpMiniInd"></div>`;
+    const el = document.createElement('section'); el.className = 'mpmini'; el.setAttribute('aria-label', 'Mapa da carteira');
+    el.innerHTML = `<div class="mpmini-map carregando">
+        <div id="mpMiniMap" data-go="mapa" role="button" tabindex="0" aria-label="Abrir o mapa"></div>
+        <div class="mpmini-top" data-go="mapa"><b>Sua carteira no mapa</b><span id="mpMiniSub"></span></div>
+        <button type="button" class="mpmini-open" data-go="mapa" aria-label="Abrir o mapa em tela cheia">${SVG('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>', 18)}</button>
+        <div class="mpmini-side" role="group" aria-label="Ações do mapa">
+          <button type="button" data-mpminiact="perto" aria-label="Perto de mim">${ic('target', 19)}<span>Perto</span></button>
+          <button type="button" data-mpminiact="px" class="px" aria-label="Prospectar nesta área">${SVG(IC_EST, 19)}<span>Prospectar</span></button>
+          <button type="button" data-mpminiact="novo" aria-label="Novo estabelecimento">${ic('plus', 19)}<span>Novo</span></button>
+        </div>
+        <div class="mpmini-load"><i></i>Carregando o mapa…</div>
+      </div>
+      <div class="mpmini-cats" id="mpMiniCats" role="group" aria-label="Filtrar e abrir o mapa"></div>
+      <div id="mpMiniInd"></div>`;
     MP.mini = { el, map: null, layer: null, sig: '' };
   }
   const re = MP.mini.el.previousElementSibling !== hero;
@@ -1894,7 +1966,7 @@ function pzLead(l, modo) {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque],[data-mpminicat],[data-mpminiact]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -1928,6 +2000,8 @@ document.addEventListener('click', e => {
   else if (d.mpacao !== undefined) aplicarAcao(+d.mpacao, !b.closest('#v_mapa'));
   else if (d.mpsoids !== undefined) { MP.soIds = null; desenhar(); verTodos(true); }
   else if (d.mptab) { MP.tab = d.mptab; cartao(); }
+  else if (d.mpminicat) { Object.keys(MP.on).forEach(k => { MP.on[k] = k === d.mpminicat; }); MP.rel = ''; MP.soIds = null; MP.per = 'tudo'; MP.seg = ''; MP.sel = null; MP.pxOpen = false; MP.fitted = false; go('mapa'); }
+  else if (d.mpminiact) { MP.acao = d.mpminiact; MP.rel = ''; MP.soIds = null; MP.sel = null; MP.pxOpen = false; go('mapa'); }
   else if (d.mppzl) { const k = d.mppzl.indexOf(':'); pzLead(d.mppzl.slice(k + 1), d.mppzl.slice(0, k)); }
   else if (d.mpdor) { const id = MP.sel, l = find(id); if (l) { const S = new Set(l.dores || []); if (S.has(d.mpdor)) S.delete(d.mpdor); else S.add(d.mpdor); patchLead(id, u => { u.dores = PZ_DORES.map(x => x[0]).filter(k => S.has(k)); return u; }).then(() => cartao()); } }
   else if (d.mptoque !== undefined) { const t = MP.toque; toqueFim(); if (d.mptoque === 'sim' && t) novoIniciar(t.p, false); else cartao(); }
@@ -1976,6 +2050,10 @@ window.mpOpen = async function () {
   setTimeout(() => { if (MP.map) MP.map.invalidateSize(); }, 60);
   setTimeout(() => { if (MP.map) MP.map.invalidateSize(); }, 450);
   desenhar();
+  if (MP.acao) {
+    const a = MP.acao; MP.acao = null;
+    setTimeout(() => { if (a === 'perto') pertoDeMim(); else if (a === 'novo') novoIniciar(null, true); else if (a === 'px') { MP.pxOpen = true; fimAjuste(); desenhar(); } }, 120);
+  }
   if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else if (!String(id).startsWith('s:')) ajustar(id); }, 80); }
   localizar();
   if (!MP.relTentou) { MP.relTentou = true; setTimeout(() => relIA(false), 5000); }
