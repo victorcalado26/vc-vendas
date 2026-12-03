@@ -49,6 +49,7 @@ const BASES = {
 const SVG = (d, s) => `<svg width="${s || 22}" height="${s || 22}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC_LOJA = '<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8h13v-8M10 20v-5h4v5"/>';
 const IC_CAM = '<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5"/>';
+const IC_TEL = '<path d="M5 4h3.5l1.6 4-2.2 1.4a11 11 0 0 0 6.7 6.7l1.4-2.2 4 1.6V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4z"/>';
 const IC_EST = '<path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/>';
 
 const MP = {
@@ -275,6 +276,29 @@ function estilos() {
 .mpnovo[hidden]{display:none}
 .mph .main span.mpcnpj{color:var(--muted);font-weight:600;user-select:all}
 .mpinfo{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mpinfo button{border:0;text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--surface);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.mpinfo button em{font-style:normal;font-size:12.5px;color:var(--ink2);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mphead .main{gap:1px}
+.mphead b.mpnome{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:18px;line-height:1.2;letter-spacing:-.01em}
+.mphead .mpcnpj{font-size:13px}
+.mph .main span.mpcri{font-size:12px;color:var(--muted);font-weight:500}
+.mped.on{background:var(--ink);color:var(--bg)}
+.mpline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12.5px;color:var(--muted)}
+.mpline b{color:var(--ink);font-weight:700}
+.mpline i{width:3px;height:3px;border-radius:50%;background:var(--muted)}
+.mpzap{display:flex;gap:6px}
+.mpzap .btn{flex:1;justify-content:center}
+.mpzap .mpwa{background:#1FA855;color:#fff;border-color:#1FA855}
+.mpedit{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mpedit label{display:flex;flex-direction:column;gap:2px;background:var(--surface);border-radius:12px;padding:7px 10px;min-width:0}
+.mpedit label.full{grid-column:1/-1}
+.mpedit small{font-size:11px;color:var(--muted);font-weight:600}
+.mpedit input{border:0;background:transparent;font:600 15px/1.3 var(--f);color:var(--ink);padding:2px 0;outline:none;min-width:0;width:100%}
+.mpedit label:focus-within{box-shadow:0 0 0 2px #2563C9}
+.mplupa{position:absolute;left:12px;top:12px;z-index:1002;width:44px;height:44px;border-radius:14px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#1C1517;display:none;place-items:center;cursor:pointer;box-shadow:0 4px 14px rgba(28,21,23,.18)}
+.mpwrap.comcard .mplupa{display:grid}
+.mpwrap.comcard .mpbusca,.mpwrap.comcard .mpres{display:none}
+.mpwrap.comcard .mpcard{max-height:calc(100% - 68px)}
 .mpinfo div{background:var(--surface);border-radius:12px;padding:7px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}
 .mpinfo small{font-size:11px;color:var(--muted);font-weight:600}
 .mpinfo strong{font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -393,6 +417,7 @@ function montar() {
       <div id="mpMap" role="region" aria-label="Mapa dos clientes"></div>
       <div class="mpcross" id="mpCross" hidden></div>
       <div class="mpbusca" id="mpBusca" role="search"><span class="lupa">${ic('search', 18)}</span><input id="mpQ" type="search" placeholder="Buscar comércio, cliente, CNPJ ou rua" autocomplete="off" autocapitalize="words" enterkeyhint="search" aria-label="Buscar no mapa"><button type="button" class="mpqx" id="mpQx" aria-label="Limpar busca" hidden>${ic('x', 16)}</button></div>
+      <button type="button" class="mplupa" id="mpLupa" aria-label="Buscar comércio, cliente, CNPJ ou rua" title="Buscar">${ic('search', 20)}</button>
       <div class="mpres" id="mpRes" hidden></div>
       <div class="mpmsg" id="mpMsg" hidden></div>
       <div class="mpfab">
@@ -411,6 +436,13 @@ function montar() {
   $m('mpSeg').addEventListener('change', e => { MP.seg = e.target.value; desenhar(); });
   $m('mpRel').addEventListener('change', e => { MP.rel = e.target.value; MP.soIds = null; MP.sel = null; desenhar(); verTodos(true); });
   const q = $m('mpQ');
+  $m('mpLupa').addEventListener('click', () => {
+    if (MP.px.busy) MP.px.parar = true;
+    MP.sel = null; MP.com.pick = null; MP.edit = null; MP.pxOpen = false; toqueFim();
+    desenhar();
+    const w = $m('mpWrap'); if (w) w.classList.remove('comcard');
+    q.focus();
+  });
   q.addEventListener('input', e => { BUS.fechado = false; buscaDigitou(e.target.value); });
   q.addEventListener('focus', () => { BUS.fechado = false; buscaRes(); });
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); BUS.fechado = false; buscaDigitou(q.value, true); } else if (e.key === 'Escape') buscaFechar(true); });
@@ -610,6 +642,7 @@ function selecionar(id) {
   if (MP.fix || MP.novo) return;
   toqueFim();
   MP.pxOpen = false; MP.com.pick = null;
+  if (MP.sel !== id) MP.edit = null;
   MP.sel = id; desenhar();
   const v = MP.pts.get(id);
   if (v) centrar(v.x.p);
@@ -624,7 +657,8 @@ function cartao() {
     MP.px.termo = $m('mpPxTermo').value; MP.px.seg = ($m('mpPxSeg') || {}).value || MP.px.seg;
     MP.px.tel = !!($m('mpPxTel') || {}).checked; MP.px.novas = !!($m('mpPxNovas') || {}).checked;
   }
-  const show = (h, modo) => { el.hidden = false; el.innerHTML = h; el.dataset.modo = modo || ''; pilula(false); };
+  const comCard = v => { const w = el.parentElement; if (w) w.classList.toggle('comcard', v); };
+  const show = (h, modo) => { el.hidden = false; el.innerHTML = h; el.dataset.modo = modo || ''; pilula(false); comCard(modo !== 'novo' && modo !== 'fix'); };
   const pilula = v => { const b = $m('mpNovoPill'); if (b) b.hidden = !v; };
   if (MP.novo) {                  // formulário do novo estabelecimento: não redesenha para não apagar o que foi digitado
     if (el.dataset.modo !== 'novo' || el.hidden) show(cartaoNovo(), 'novo');
@@ -635,28 +669,39 @@ function cartao() {
     const l = find(MP.fix.id);
     return show(`<div class="mph" style="--c:var(--ink)"><span class="mpdot"></span><div class="main"><b>Ajustar ponto${l ? ': ' + esc(l.nome) : ''}</b><span>Arraste o pin ou toque no mapa no lugar certo</span></div><button type="button" class="mpx" data-mpfixno aria-label="Cancelar">${ic('x', 18)}</button></div>
       <div class="mpsub">Esse ponto fica salvo no cadastro e passa a valer para o mapa, as rotas e o Roteirista.</div>
-      <div class="mpacts"><button type="button" class="btn sm primary" data-mpfixok>${ic('done', 16)}Salvar ponto</button><button type="button" class="btn sm" data-mpfixgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpfixno>Cancelar</button></div>`);
+      <div class="mpacts"><button type="button" class="btn sm primary" data-mpfixok>${ic('done', 16)}Salvar ponto</button><button type="button" class="btn sm" data-mpfixgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpfixno>Cancelar</button></div>`, 'fix');
   }
   if (MP.pxOpen) return show(cartaoPx());
   if (MP.toque && !MP.sel) return show(`<div class="mph" style="--c:#7C3AED"><span class="mpdot"></span><div class="main"><b>Novo estabelecimento aqui?</b><span>Toque em outro lugar do mapa para mudar o ponto</span></div><button type="button" class="mpx" data-mptoque="nao" aria-label="Cancelar">${ic('x', 18)}</button></div>
     <div class="mpacts"><button type="button" class="btn sm primary" data-mptoque="sim">${ic('plus', 16)}Criar aqui</button><button type="button" class="btn sm" data-mptoque="nao">Cancelar</button></div>`);
   if (MP.sel && String(MP.sel).startsWith('c:')) { const c = MP.com.items.get(MP.sel.slice(2)); if (c) return show(cartaoCom(c)); MP.sel = null; }
   const v = MP.sel && MP.pts.get(MP.sel);
-  if (!v) { el.hidden = true; el.innerHTML = ''; el.dataset.modo = ''; pilula(true); return; }
+  if (!v) { el.hidden = true; el.innerHTML = ''; el.dataset.modo = ''; pilula(true); comCard(false); MP.edit = null; return; }
   if (v.x.sug) return show(cartaoSug(v.x.s));
   const { l, vi, cat, p } = v.x;
   if (MP.tabId !== l.id) { MP.tabId = l.id; MP.tab = 'resumo'; }
   const r = relDe(l), nd = (l.dores || []).length;
-  const resp = (l.decisor || '').trim() || String(l.socios || '').split('\n')[0].split(' — ')[0].trim() || (l.contato || '').trim();
+  if (MP.edit === l.id && el.dataset.modo === 'edit:' + l.id && !el.hidden) return;   // editando: não apaga o que foi digitado
+  const resp = (l.contato || '').trim() || (l.decisor || '').trim() || String(l.socios || '').split('\n')[0].split(' — ')[0].trim();
   const usa = (l.adquirente || '').trim() || (r && r.adq) || '', conc = (l.concorrente || '').trim();
   const status = cat === 'fech' || cat === 'perd' || cat === 'ind' ? UM[cat] : UM[cat] + ' · ' + stageName(l.etapa);
-  let h = `<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span class="mpcnpj">${dig(l.cnpj) ? 'CNPJ ' + esc(l.cnpj) : 'Sem CNPJ'}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
-    <div class="mpinfo">
-      <div><small>Responsável</small><strong>${resp ? esc(resp) : '—'}</strong></div>
-      <div><small>TPV</small><strong>${+l.tpv ? real(+l.tpv) + '/mês' : '—'}</strong></div>
-      <div><small>Usa hoje</small><strong>${usa ? esc(usa) : '—'}</strong></div>
-      <div><small>Concorrente</small><strong>${conc ? esc(conc) : '—'}</strong></div>
+  const tel = dig(l.telefone), wa = waUrl(l), cri = +l.criado ? new Date(+l.criado).toLocaleDateString('pt-BR') : '';
+  const ed = MP.edit === l.id;
+  let h = `<div class="mph mphead" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main">
+      <b class="mpnome">${esc(l.nome)}</b>
+      <span class="mpcnpj">${dig(l.cnpj) ? 'CNPJ ' + esc(l.cnpj) : 'Sem CNPJ'}</span>
+      <span class="mpcri">${cri ? 'Lead criado em ' + cri : 'Data de criação não registrada'}</span>
     </div>
+    <button type="button" class="mpx mped${ed ? ' on' : ''}" data-mped="${esc(l.id)}" aria-label="${ed ? 'Cancelar edição' : 'Editar dados'}" title="Editar">${ic('edit', 16)}</button>
+    <button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>`;
+  if (ed) return show(h + formEdit(l), 'edit:' + l.id);
+  h += `<div class="mpinfo">
+      <button type="button" data-mped="${esc(l.id)}"><small>TPV</small><strong>${+l.tpv ? real(+l.tpv) + '/mês' : '—'}</strong></button>
+      <button type="button" data-mped="${esc(l.id)}"><small>Contato</small><strong>${resp ? esc(resp) : '—'}</strong>${tel ? `<em>${esc(fmtTel(tel))}</em>` : ''}</button>
+    </div>
+    ${usa || conc ? `<div class="mpline">${usa ? `Usa hoje <b>${esc(usa)}</b>` : ''}${usa && conc ? '<i></i>' : ''}${conc ? `Concorrente <b>${esc(conc)}</b>` : ''}</div>` : ''}
+    <div class="mpzap">${wa ? `<a class="btn sm mpwa" href="${wa}" target="_blank" rel="noopener">${ic('chat', 17)}WhatsApp</a><a class="btn sm" href="tel:${tel}">${SVG(IC_TEL, 16)}Ligar</a>`
+      : `<button type="button" class="btn sm" data-mped="${esc(l.id)}">${ic('plus', 16)}Adicionar WhatsApp</button>`}</div>
     <div class="mpstatus" style="--c:${COR[cat]}"><i></i>${esc(status)}${l.bairro ? ' · ' + esc(l.bairro) : ''}</div>
     <div class="seg mptabs" role="tablist">${[['resumo', 'Resumo'], ['proposta', 'Proposta'], ['dores', 'Dores' + (nd ? ' (' + nd + ')' : '')]].map(([k, n]) => `<button type="button" role="tab" data-mptab="${k}" aria-pressed="${MP.tab === k}">${n}</button>`).join('')}</div>`;
   if (MP.tab === 'proposta') h += abaProposta(l);
@@ -664,8 +709,46 @@ function cartao() {
   else h += abaResumo(l, vi, cat, p, r);
   show(h);
 }
+const numBR = x => {
+  x = String(x || '').toLowerCase().trim(); if (!x) return 0;
+  const mil = /mil|\dk\b/.test(x); let n = x.replace(/[^\d,.]/g, '');
+  n = /,\d{1,2}$/.test(n) ? n.replace(/\./g, '').replace(',', '.') : n.replace(/[.,]/g, '');
+  const v = parseFloat(n) || 0; return Math.round(mil ? v * 1000 : v);
+};
+function formEdit(l) {
+  const lista = k => { try { return listOf(k); } catch (e) { return []; } };
+  const cmp = (k, rot, val, extra) => `<label class="${extra && extra.full ? 'full' : ''}"><small>${rot}</small><input data-mpe="${k}" value="${esc(val || '')}"${extra && extra.a ? ' ' + extra.a : ''}></label>`;
+  return `<div class="mpedit">
+      ${cmp('nome', 'Nome da empresa', l.nome, { full: 1, a: 'autocapitalize="words"' })}
+      ${cmp('cnpj', 'CNPJ', l.cnpj, { full: 1, a: 'inputmode="numeric" placeholder="00.000.000/0000-00"' })}
+      ${cmp('contato', 'Contato', (l.contato || l.decisor || '').trim(), { a: 'autocapitalize="words" placeholder="Nome"' })}
+      ${cmp('telefone', 'WhatsApp', l.telefone, { a: 'type="tel" inputmode="tel" placeholder="(83) 9 0000-0000"' })}
+      ${cmp('tpv', 'TPV por mês (R$)', +l.tpv ? (+l.tpv).toLocaleString('pt-BR') : '', { full: 1, a: 'inputmode="decimal" placeholder="Ex.: 50.000"' })}
+      ${cmp('adquirente', 'Usa hoje', l.adquirente, { a: 'list="mpAdqL" placeholder="Ex.: Stone"' })}
+      ${cmp('concorrente', 'Concorrente', l.concorrente, { a: 'list="mpConcL" placeholder="Ex.: Rede"' })}
+      <datalist id="mpAdqL">${lista('adq').map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <datalist id="mpConcL">${lista('conc').map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    </div>
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mpedok="${esc(l.id)}">${ic('done', 16)}Salvar</button><button type="button" class="btn sm" data-mped="${esc(l.id)}">Cancelar</button></div>`;
+}
+function edSalvar(id) {
+  const el = $m('mpCard'), v = k => ((el && el.querySelector(`[data-mpe="${k}"]`)) || {}).value || '';
+  const nome = v('nome').trim(), c = dig(v('cnpj')), t = dig(v('telefone'));
+  if (!nome) { toast('Coloque o nome da empresa'); return; }
+  if (c && !cnpjOk(c)) { toast('CNPJ inválido. Confira os números.'); return; }
+  if (t && t.length < 10) { toast('Coloque o WhatsApp com DDD'); return; }
+  const contato = v('contato').trim(), tpv = numBR(v('tpv')), adq = v('adquirente').trim(), conc = v('concorrente').trim();
+  MP.edit = null;
+  patchLead(id, u => {
+    u.nome = nome; u.cnpj = c ? cnpjMask(c) : ''; u.telefone = t ? fmtTel(t) : ''; u.tpv = tpv;
+    if (contato !== (u.contato || u.decisor || '').trim()) u.contato = contato;
+    u.adquirente = adq; u.concorrente = conc;
+    return u;
+  }, 'Dados atualizados');
+  cartao();
+}
 function abaResumo(l, vi, cat, p, r) {
-  const wa = waUrl(l), lc = MP.lc && MP.lc.id === l.id ? MP.lc : null;
+  const lc = MP.lc && MP.lc.id === l.id ? MP.lc : null;
   const vis = vi.last ? `✓ Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
   const prox = l.proxData && isOpen(l) ? ` · Próximo contato: ${fmtDate(l.proxData)}${l.proxHora ? ' ' + esc(l.proxHora) : ''}` : '';
   const ap = p.q === 'endereco' ? 'pelo endereço' : p.q === 'bairro' ? 'pelo centro do bairro' : '';
@@ -691,7 +774,6 @@ function abaResumo(l, vi, cat, p, r) {
       <button type="button" class="btn sm primary" data-open="${esc(l.id)}">Abrir ficha</button>
       ${isOpen(l) ? `<button type="button" class="btn sm" data-checkin="${esc(l.id)}">${ic('pin', 16)}Check-in</button>` : ''}
       <a class="btn sm" href="${rota(p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>
-      ${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>` : ''}
       ${!dig(l.cnpj) && !(lc && (lc.busy || lc.list)) ? `<button type="button" class="btn sm" data-mplcnpj="${esc(l.id)}">${SVG(IC_EST, 16)}Achar CNPJ</button>` : ''}
       ${r && r.adq && !(l.adquirente || '').trim() ? `<button type="button" class="btn sm" data-mpreladq="${esc(l.id)}">Salvar "${esc(r.adq)}" na ficha</button>` : ''}
       <button type="button" class="btn sm" data-mpfix="${esc(l.id)}">${ic('edit', 16)}Ajustar ponto</button>
@@ -2145,11 +2227,13 @@ async function buscaEscolher(k) {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque],[data-mpminicat],[data-mpminiact],[data-mpres]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mped],[data-mpedok],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque],[data-mpminicat],[data-mpminiact],[data-mpres]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
-  else if (d.mpclose !== undefined) { MP.sel = null; MP.com.pick = null; desenhar(); }
+  else if (d.mpclose !== undefined) { MP.sel = null; MP.com.pick = null; MP.edit = null; desenhar(); }
+  else if (d.mpedok) edSalvar(d.mpedok);
+  else if (d.mped) { MP.edit = MP.edit === d.mped ? null : d.mped; const c = $m('mpCard'); if (c) c.dataset.modo = ''; cartao(); if (MP.edit && c) c.scrollTop = 0; }
   else if (d.mpfixok !== undefined) salvarPonto();
   else if (d.mpfixgps !== undefined) gpsAjuste();
   else if (d.mpfixno !== undefined) { fimAjuste(); desenhar(); }
