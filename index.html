@@ -72,6 +72,27 @@ svg{flex:0 0 auto}
 
 /* atalhos */
 .quick{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:none}
+.hmseg{width:100%;margin:2px 0 4px}
+.hmseg button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 4px;font-size:13px;white-space:nowrap}
+.hbadge.neu{background:var(--ink2,#3A3034)}
+.iahome,.iahome .hmbody{display:flex;flex-direction:column;gap:10px}
+.iabrief .agit~.agit~.agit{display:none}
+.iabrief .bigline{font-size:15px!important}
+.iarisk{background:var(--surface2);border-radius:16px;padding:10px 12px}
+.iaacts{display:flex;flex-wrap:wrap;gap:8px}
+.hmais{background:var(--surface);border-radius:20px;box-shadow:var(--shadow)}
+.hmais>summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;flex-direction:column;gap:2px;font:800 15px/1.2 var(--fd)}
+.hmais>summary::-webkit-details-marker{display:none}
+.hmais>summary .hmais-s{font:500 12.5px/1.3 var(--f,inherit);color:var(--muted)}
+.hmais>summary:after{content:'Mostrar';position:absolute;right:16px;top:15px;font-size:13px;color:var(--accent,#C8102E)}
+.hmais{position:relative}
+.hmais[open]>summary:after{content:'Esconder'}
+.hmais-in{display:flex;flex-direction:column;gap:14px;padding:0 12px 14px}
+.hbadge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bad,#C8102E);color:#fff;font-size:11px;font-weight:800;display:inline-grid;place-items:center;box-sizing:border-box}
+.hsec-t{font:800 13px/1 var(--fd);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:6px 4px -6px}
+.quick.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 6px;overflow:visible;padding:2px 0}
+.quick.grid .qa{width:auto}
+
 .quick::-webkit-scrollbar{display:none}
 .qa{flex:0 0 auto;width:74px;display:flex;flex-direction:column;align-items:center;gap:7px;background:none;border:0;padding:0;cursor:pointer;color:var(--ink);font-size:12px;font-weight:600;text-align:center;text-decoration:none;line-height:1.2}
 .qa .ic{width:58px;height:58px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);display:grid;place-items:center;color:var(--ink)}
@@ -1757,21 +1778,21 @@ function renderHome(){
       <button class="st" data-go="agenda"><b>${c.tomorrow.length}</b><span>Amanhã</span></button>
       <button class="st" data-act="newrem"><b>${rems.length}</b><span>Lembretes</span></button></div>
     <div class="hero-foot"><div><span class="hsub">TPV em negociação</span><b>${M(tpvOpen)}</b></div><div><span class="hsub">${S.q} máquina${S.q!==1?'s':''} no mês</span><b>${R$(S.com.v)}</b></div></div></section>`;
-  h+=quickRow(mapAll)+smartCard(c);
-  if(state.ready)h+=radarHomeRow()+agHomeCard()+pendHomeCard()+pvHomeCard()+gestorHomeRow();
   if(state.notice)h+=`<div class="notice">${esc(state.notice)}</div>`;
   else if(state.local)h+=`<div class="notice"><b>Atenção: o que você salvar agora fica só neste aparelho.</b> O dashboard foi aberto fora do app do Claude e não alcança sua conta. Abra pelo app ou pelo site do Claude (claude.ai), logado, para salvar na nuvem. Quando abrir por lá neste mesmo aparelho, aparece um botão para enviar estes dados.</div>`;
   if(!state.local&&state.pending&&state.pending.total)h+=`<div class="notice"><b>Encontrei ${state.pending.total} registro${state.pending.total>1?'s':''} salvo${state.pending.total>1?'s':''} só neste aparelho</b> (${[state.pending.leads.length?state.pending.leads.length+' cliente(s)':'',state.pending.vendas.length?state.pending.vendas.length+' venda(s)':'',state.pending.rems.length?state.pending.rems.length+' lembrete(s)':''].filter(Boolean).join(', ')}). Envie para a nuvem para não perder.<br><button class="btn sm primary" data-act="migrate">Enviar para a nuvem</button></div>`;
   if(!state.ready){el.innerHTML=h+'<div class="sk" style="height:150px"></div><div class="sk" style="height:220px"></div>';return}
   if(!state.leads.length){el.innerHTML=h+`<div class="card"><div class="empty"><b>Comece pela sua carteira</b><span>Cadastre o primeiro cliente com TPV, adquirente, endereço e o dia do próximo contato.</span><button class="btn primary" data-act="new">${ic('plus',18)}Cadastrar cliente</button></div></div>`;return}
-  if(c.late.length)h+=`<div class="card"><div class="card-h"><h2 style="color:var(--bad)">Atrasados <span class="count">${c.late.length}</span></h2></div><div class="list">${c.late.sort(byProx).slice(0,5).map(agRow).join('')}</div>${c.late.length>5?`<button class="lnk" data-go="agenda">Ver todos</button>`:''}</div>`;
-  h+=`<div class="card"><div class="card-h"><h2>Hoje <span class="count">${c.today.length}</span></h2><button class="lnk" data-go="agenda">Agenda</button></div>`+
-    (c.today.length?`<div class="list">${c.today.sort(byProx).map(agRow).join('')}</div>`:`<div class="okline">${ic('done',20)}Nada marcado para hoje</div>`)+`</div>`;
-  h+=`<div class="card"><div class="card-h"><h2>Lembretes${rems.length?` <span class="count">${rems.length}</span>`:''}</h2><button class="lnk" data-act="newrem">+ Novo</button></div>`+
-    (rems.length?`<div class="list">${rems.map(remRow).join('')}</div>`:`<div class="hint" style="padding:2px 0 8px">Ex.: “Rede reprecificou: ligar para os clientes Rede”. Ligue o lembrete a um adquirente para achar esses clientes com um toque.</div>`)+`</div>`;
+  /* Início enxuto: mapa, Equipe IA e o que lembrar, com filtros; o resto fica em "Mais" */
+  h+=`<div id="hmMapa"></div>`;
+  h+=iaHomeCard();
+  h+=lembrarCard(c,rems);
+  h+=`<div class="hsec-t">Seus atalhos</div>`+quickRow(mapAll,4);
+  const hm0=h;h='';
   const nxt=state.leads.filter(l=>isOpen(l)&&l.proxData>t).sort(byProx).slice(0,4);
   if(nxt.length)h+=`<div class="card"><div class="card-h"><h2>Próximos</h2></div><div class="list">${nxt.map(agRow).join('')}</div></div>`;
   if(c.noDate.length)h+=`<button class="card row" data-go="clientes" style="padding:14px 16px"><span class="av">${ic('clock',20)}</span><span class="main"><span class="t">${c.noDate.length} cliente${c.noDate.length>1?'s':''} sem próximo contato</span><span class="s">Marque uma data para não perder o acompanhamento</span></span>${ic('chev',18)}</button>`;
+  h=hm0+`<details class="hmais" id="hmMais"${state.homeMais?' open':''}><summary><span>Mais no Início</span><span class="hmais-s">sugestões, próximos contatos, painel da equipe e todos os atalhos</span></summary><div class="hmais-in">`+smartCard(c)+h+gestorHomeRow()+`<div class="hsec-t">Todos os atalhos</div>`+quickRow(mapAll,0)+`</div></details>`;
   el.innerHTML=h;
 }
 function renderAgenda(){
@@ -3864,15 +3885,45 @@ document.addEventListener('click',e=>{
   const k=d.uso||(d.rwchk?'visita':'')||(d.act&&USO_ACT[d.act])||(d.go&&d.go!=='perfil'?d.go:'');if(k)usoHit(k);
 },true);
 /* atalhos em ordem de uso */
-function quickRow(mapAll){
+function quickRow(mapAll,max){
   const Q=[['new',()=>qa('plus','Novo cliente','data-act="new"',true)],['newrem',()=>qa('bell','Lembrete','data-act="newrem"')],['card',()=>qa('card','Meu cartão','data-act="card"')],['help',()=>qa('help','Ajuda','data-act="help"')],
     ['assistente',()=>qa('spark','Assistente','data-go="assistente"')],['agentes',()=>qa('users','Equipe IA','data-go="agentes"')],['prospectar',()=>qa('search','Prospectar','data-go="prospectar"')],['roteiro',()=>qa('cal','Roteiro semanal','data-go="roteiro"')],['route',()=>qa('route','Planejar rota','data-act="route"')],
     ['mapa',()=>qa('pin','Mapa','data-go="mapa"')],
     ['agenda',()=>qa('cal','Agenda','data-go="agenda"')],['clientes',()=>qa('users','Clientes','data-go="clientes"')],['carteira',()=>qa('pie','Carteira','data-go="carteira"')],['csv',()=>qa('down','Exportar','data-act="csv"')]];
   const sm=usoReady();
   if(sm){const p=usoPer();Q.forEach((q,i)=>q.sc=usoScore(q[0])+usoPerScore(q[0],p)*.5-i*.001);Q.sort((a,b)=>b.sc-a.sc)}
-  return (sm?`<div class="small muted" style="margin:-6px 2px -8px">Seus atalhos, na ordem que você mais usa</div>`:'')+`<div class="quick">${Q.map(q=>q[1]()).join('')}</div>`;
+  /* fora: o que já está na barra de baixo (Agenda, Roteiro, Clientes) e o Mapa, que tem aba própria no Início; na aba Hoje, também a Equipe IA, que já tem cartão */
+  const fora=['mapa','agenda','clientes','roteiro'].concat(max?['agentes']:[]);
+  const W=Q.filter(q=>!fora.includes(q[0])),V=max?W.slice(0,max):W;
+  return `<div class="quick grid">${V.map(q=>q[1]()).join('')}</div>`+(max&&W.length>max?`<button type="button" class="lnk" data-hmais="1" style="align-self:center">Ver todos os atalhos</button>`:'');
 }
+function iaHomeCard(){
+  const T=[['brief','Briefing'],['plano','Plano do mapa'],['ind','Indicações']],nInd=typeof window.mpIndCount==='function'?window.mpIndCount():0;
+  const tab=T.some(t=>t[0]===state.homeIa)?state.homeIa:'brief';let body='';
+  if(tab==='brief'){let a=agHomeCard();
+    if(a.startsWith('<div class="card agcard">'))body=`<div class="iabrief">${a.replace(/^<div class="card agcard"><div class="card-h">[\s\S]*?<\/div>/,'').replace(/<\/div>\s*$/,'')}</div><button class="lnk" data-go="agentes" style="align-self:flex-start">Ver o briefing completo</button>`;
+    else body=`<div class="hint">O briefing do dia aparece aqui quando a Equipe IA trabalhar na sua carteira (o Follow-up roda sozinho na primeira vez que você abre o app no dia).</div><button class="btn sm" data-go="agentes" style="align-self:flex-start">${ic('users',16)}Abrir a Equipe IA</button>`}
+  else if(tab==='plano')body=typeof window.mpPlanoHome==='function'?window.mpPlanoHome():'';
+  else body=typeof window.mpIndHome==='function'?window.mpIndHome():'';
+  let R={emRisco:0};try{R=radarResumo()}catch(e){}
+  return `<div class="card iahome"><div class="card-h"><h2>${ic('spark',18)}Equipe IA</h2><button class="lnk" data-go="agentes">Abrir</button></div>
+   ${R.emRisco?`<button class="row smart iarisk" data-go="agentes"><span class="agav rdpulse" style="--c:#7A0A1E;width:34px;height:34px">${ic('target',17)}</span><span class="main"><span class="t">${R.emRisco} venda${R.emRisco>1?'s':''} em risco · ${M(R.tpvEmRisco)}</span><span class="s">Radar anti-perda</span></span>${ic('chev',18)}</button>`:''}
+   <div class="seg hmseg" role="tablist">${T.map(([k,n])=>`<button type="button" role="tab" data-hmia="${k}" aria-pressed="${tab===k}">${n}${k==='ind'&&nInd?`<span class="hbadge">${nInd}</span>`:''}</button>`).join('')}</div>
+   <div class="hmbody">${body||'<div class="hint">Nada por aqui ainda.</div>'}</div></div>`}
+function lembrarCard(c,rems){
+  const P=pendencias(),A=[...c.late.slice().sort(byProx),...c.today.slice().sort(byProx)],V=pvAlerts();
+  const T=[['pend','Pendências',P.length],['hoje','Hoje',A.length],['rem','Lembretes',rems.length],['pv','Pós-venda',V.length]].filter(t=>t[2]||t[0]==='hoje');
+  let tab=state.homeLem;if(!T.some(t=>t[0]===tab))tab=P.length?'pend':'hoje';
+  let b='';
+  if(tab==='pend')b=`<div class="list">${P.slice(0,3).map(pendRow).join('')}</div>${P.length>3?`<button class="lnk" data-go="assistente">Ver todas (${P.length})</button>`:''}`;
+  else if(tab==='hoje')b=A.length?`<div class="list">${A.slice(0,4).map(agRow).join('')}</div>${A.length>4?`<button class="lnk" data-go="agenda">Ver todos (${A.length})</button>`:`<button class="lnk" data-go="agenda">Abrir a agenda</button>`}`:`<div class="okline">${ic('done',20)}Nada marcado para hoje</div>`;
+  else if(tab==='rem')b=`<div class="list">${rems.slice(0,4).map(remRow).join('')}</div><button class="lnk" data-act="newrem">+ Novo lembrete</button>`;
+  else b=`<div class="list">${V.slice(0,3).map(pvRow).join('')}</div>${V.length>3?`<button class="lnk" data-go="posvenda">Ver todos (${V.length})</button>`:''}`;
+  return `<div class="card"><div class="card-h"><h2>${ic('bell',18)}Para lembrar</h2>${c.late.length?`<span class="pill" style="background:var(--bad);color:#fff">${c.late.length} atrasado${c.late.length>1?'s':''}</span>`:''}</div>
+   ${typeof window.avBanner==='function'?window.avBanner():''}
+   <div class="seg hmseg" role="tablist">${T.map(([k,n,q])=>`<button type="button" role="tab" data-hmlem="${k}" aria-pressed="${tab===k}">${n}${q?`<span class="hbadge${k==='hoje'||k==='rem'?' neu':''}">${q}</span>`:''}</button>`).join('')}</div>${b}</div>`}
+function equipeHomeCard(){let R={emRisco:0};try{R=radarResumo()}catch(e){}
+  return `<button class="card row" data-go="agentes" style="padding:14px 16px"><span class="av" style="background:var(--ink);color:var(--bg)">${ic('users',20)}</span><span class="main"><span class="t">Equipe IA</span><span class="s"${R.emRisco?' style="color:var(--bad)"':''}>${R.emRisco?`${R.emRisco} venda${R.emRisco>1?'s':''} em risco · ${M(R.tpvEmRisco)} · toque para ver`:'Prospector, Follow-up, Propostas e Coach'}</span></span>${ic('chev',18)}</button>`}
 /* sugestões do momento */
 function smartCard(c){
   if(!usoReady())return '';
@@ -4573,6 +4624,10 @@ function pzClose(){$('pzShow').hidden=true;cancelAnimationFrame(PZ.anim);clearIn
  addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('pzShow').hidden)pzClose()});})();
 
 /* ---- eventos ---- */
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-hmia],[data-hmlem],[data-hmais]');if(!b)return;const d=b.dataset;
+  if(d.hmia)state.homeIa=d.hmia;else if(d.hmlem)state.homeLem=d.hmlem;else if(d.hmais){state.homeMais=true;renderHome();const x=$('hmMais');if(x)x.scrollIntoView({behavior:'smooth',block:'start'});return}
+  renderHome()});
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='hmMais')state.homeMais=e.target.open},true);
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-pz],[data-pzd],[data-pzdot]');if(!b)return;const d=b.dataset;
  if(d.pzdot!=null){const s=$('pzS'+d.pzdot);if(s)$('pzScroll').scrollTo({top:s.offsetTop,behavior:'smooth'});return}
  if(d.pzd){const i=PZ.inp.dores.indexOf(d.pzd);if(i>=0)PZ.inp.dores.splice(i,1);else PZ.inp.dores.push(d.pzd);b.setAttribute('aria-pressed',i<0);return}
@@ -4985,4 +5040,5 @@ async function gsFichaIa(id){const l=find(id);if(!l||!l.gsProp)return;if(!SAMPLE
 <script src="cnpj-nome.js"></script>
 <script src="roteirista.js"></script>
 <script src="mapa.js"></script>
+<script src="avisos.js"></script>
 </body></html>

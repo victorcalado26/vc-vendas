@@ -12,7 +12,8 @@
    - Agente do mapa: lê os relatórios de visita (quem usa Rede, quem travou na RAV/antecipação, na taxa…), cria os
      filtros "Relatórios" do mapa e monta um plano do dia; o Prospector usa isso para escolher e escrever as mensagens.
    - Proposta no pin: taxa de hoje x proposta do concorrente x Getnet, com cálculo em R$; salva na ficha e abre a apresentação.
-   - Minimapa no Início, logo abaixo do resumo vermelho: toque para abrir o mapa; lista as indicações do dia.
+   - Lupa no topo do mapa: busca por nome ou CNPJ na carteira, nas sugestões, nos comércios do OpenStreetMap, em ruas e na Receita.
+   - Minimapa na aba "Mapa" do Início: toque para abrir o mapa; lista as indicações do dia e o plano do agente.
    - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
    street, waUrl, M, fmtDate, getPos, patchLead, nrm, initials, store, newId, tcase, cnpjMask, cepMask, fmtTel, ppAddr,
@@ -192,7 +193,7 @@ function estilos() {
 .mpfab button.on{background:#2563C9;color:#fff}
 .mpfab button.px{background:#2563C9;color:#fff}
 .mpfab button.px.on{background:var(--ink)}
-.mpmsg{position:absolute;left:12px;top:12px;right:68px;z-index:1001;background:rgba(255,255,255,.95);border-radius:14px;padding:8px 12px;font-size:12.5px;color:#3A3034;box-shadow:0 4px 14px rgba(28,21,23,.12);width:max-content;max-width:calc(100% - 80px)}
+.mpmsg{position:absolute;left:12px;top:66px;right:68px;z-index:1001;background:rgba(255,255,255,.95);border-radius:14px;padding:8px 12px;font-size:12.5px;color:#3A3034;box-shadow:0 4px 14px rgba(28,21,23,.12);width:max-content;max-width:calc(100% - 80px)}
 .mpcard{position:absolute;left:10px;right:10px;bottom:10px;z-index:1001;background:var(--bg);border-radius:20px;padding:14px 14px 12px;box-shadow:0 10px 30px rgba(28,21,23,.25);display:flex;flex-direction:column;gap:6px;max-height:calc(100% - 20px);overflow:auto}
 .mph{display:flex;align-items:flex-start;gap:10px}
 .mph .main{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -298,7 +299,7 @@ function estilos() {
 .mpsols span{font-size:12.5px;color:var(--ink2)}
 .mpsols em{font-style:normal;font-size:12.5px;font-weight:700;color:#17803D}
 .mpmini{display:flex;flex-direction:column;gap:10px}
-.mpmini-map{position:relative;height:250px;border-radius:26px;overflow:hidden;background:#E9EBEE;box-shadow:0 1px 2px rgba(28,21,23,.05),0 14px 34px -16px rgba(28,21,23,.35);isolation:isolate}
+.mpmini-map{position:relative;height:270px;border-radius:26px;overflow:hidden;background:#E9EBEE;box-shadow:0 1px 2px rgba(28,21,23,.05),0 14px 34px -16px rgba(28,21,23,.35);isolation:isolate}
 #mpMiniMap{position:absolute;inset:0;background:#EEF0F2;cursor:pointer;transition:opacity .5s ease}
 .mpmini-map.carregando #mpMiniMap{opacity:0}
 .mpmini-map:after{content:'';position:absolute;inset:0;pointer-events:none;z-index:400;background:linear-gradient(180deg,rgba(255,255,255,.55) 0,rgba(255,255,255,0) 32%,rgba(255,255,255,0) 72%,rgba(255,255,255,.35) 100%)}
@@ -349,6 +350,27 @@ function estilos() {
 .mpin.pulse:before{content:'';position:absolute;inset:-3px;border-radius:50% 50% 50% 0;border:2px solid var(--c);animation:mppulse 2.2s ease-out infinite;pointer-events:none}
 }
 .mpmd{position:relative}
+.mpbusca{position:absolute;left:12px;right:70px;top:12px;z-index:1002;display:flex;align-items:center;gap:6px;height:46px;padding:0 6px 0 14px;border-radius:16px;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(255,255,255,.7);box-shadow:0 8px 24px rgba(28,21,23,.16);box-sizing:border-box}
+.mpbusca .lupa{color:#5F555A;display:grid;place-items:center}
+.mpbusca input{flex:1;min-width:0;border:0;background:transparent;font:500 15px/1.2 var(--f);color:#1C1517;outline:none;padding:0;-webkit-appearance:none;appearance:none}
+.mpbusca input::-webkit-search-cancel-button{display:none}
+.mpbusca input::placeholder{color:#8A7F84}
+.mpbusca:focus-within{background:#fff;box-shadow:0 0 0 2px #2563C9,0 8px 24px rgba(28,21,23,.16)}
+.mpqx{width:32px;height:32px;border-radius:10px;border:0;background:rgba(28,21,23,.06);color:#3A3034;display:grid;place-items:center;cursor:pointer}
+.mpqx[hidden]{display:none}
+.mpres{position:absolute;left:12px;right:12px;top:64px;z-index:1003;max-height:calc(100% - 80px);overflow:auto;background:#fff;border-radius:18px;box-shadow:0 14px 36px rgba(28,21,23,.25);padding:6px;-webkit-overflow-scrolling:touch}
+.mpres[hidden]{display:none}
+.mpres-g{font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8A7F84;padding:10px 10px 4px}
+.mpres-i{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:9px 10px;border-radius:12px;cursor:pointer;font:inherit;color:#1C1517}
+.mpres-i:active,.mpres-i:hover{background:#F4F1F2}
+.mpres-i i{flex:0 0 10px;height:10px;border-radius:50%;background:var(--c);box-sizing:border-box}
+.mpres-i i.oco{background:#fff;border:2.5px solid var(--c)}
+.mpres-i span{display:flex;flex-direction:column;min-width:0}
+.mpres-i b{font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mpres-i em{font-style:normal;font-size:12.5px;color:#7A6F73;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mpres-w{display:flex;align-items:center;gap:8px;font-size:13px;color:#7A6F73;padding:9px 10px}
+.mpres-w i{width:14px;height:14px;border-radius:50%;border:2px solid rgba(28,21,23,.15);border-top-color:#C8102E;animation:mpspin .8s linear infinite}
+.mpres-v{font-size:13.5px;color:#7A6F73;padding:14px 12px}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -370,6 +392,8 @@ function montar() {
       <div class="mpmini-load"><i></i>Carregando o mapa…</div>
       <div id="mpMap" role="region" aria-label="Mapa dos clientes"></div>
       <div class="mpcross" id="mpCross" hidden></div>
+      <div class="mpbusca" id="mpBusca" role="search"><span class="lupa">${ic('search', 18)}</span><input id="mpQ" type="search" placeholder="Buscar comércio, cliente, CNPJ ou rua" autocomplete="off" autocapitalize="words" enterkeyhint="search" aria-label="Buscar no mapa"><button type="button" class="mpqx" id="mpQx" aria-label="Limpar busca" hidden>${ic('x', 16)}</button></div>
+      <div class="mpres" id="mpRes" hidden></div>
       <div class="mpmsg" id="mpMsg" hidden></div>
       <div class="mpfab">
         <button type="button" class="nv" id="mpNovo" aria-label="Novo estabelecimento aqui" title="Novo estabelecimento">${ic('plus', 24)}</button>
@@ -386,6 +410,11 @@ function montar() {
   $m('mpPer').addEventListener('change', e => { MP.per = e.target.value; desenhar(); });
   $m('mpSeg').addEventListener('change', e => { MP.seg = e.target.value; desenhar(); });
   $m('mpRel').addEventListener('change', e => { MP.rel = e.target.value; MP.soIds = null; MP.sel = null; desenhar(); verTodos(true); });
+  const q = $m('mpQ');
+  q.addEventListener('input', e => { BUS.fechado = false; buscaDigitou(e.target.value); });
+  q.addEventListener('focus', () => { BUS.fechado = false; buscaRes(); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); BUS.fechado = false; buscaDigitou(q.value, true); } else if (e.key === 'Escape') buscaFechar(true); });
+  $m('mpQx').addEventListener('click', () => { buscaFechar(true); buscaRes(); });
   $m('mpNovoPill').addEventListener('click', () => novoIniciar(null, true));
   $m('mpNovo').addEventListener('click', () => { if (MP.novo) { MP.novo.m.setLatLng(MP.map.getCenter()); novoEndereco(); } else novoIniciar(null, true); });
   $m('mpMe').addEventListener('click', pertoDeMim);
@@ -437,6 +466,7 @@ async function iniciarMapa() {
   MP.cl.addTo(MP.map);
   MP.com.layer = L.layerGroup().addTo(MP.map);
   MP.map.on('click', e => {
+    if ($m('mpRes') && !$m('mpRes').hidden) { buscaFechar(false); return; }
     if (MP.fix) { MP.fix.m.setLatLng(e.latlng); return; }
     if (MP.novo) { MP.novo.m.setLatLng(e.latlng); novoEndereco(); return; }
     if (MP.pxOpen) return;
@@ -1151,7 +1181,7 @@ async function agendarTodas() {
   let n = 0;
   for (const x of L) { if (await addSug(x.d, { data: dataDaVisita(x), quiet: true })) n++; }
   toast(n ? `${n} visita${n > 1 ? 's' : ''} na agenda` : 'Não foi possível salvar');
-  refresh(); miniAtualizar();
+  refresh(); miniAtualizar(); homeRefresh();
 }
 
 /* ---------- indicações de visita automáticas ---------- */
@@ -1189,7 +1219,7 @@ async function gerarInd(manual) {
   if (!temBase()) { if (manual) toast('A base da Receita não está disponível agora.'); return; }
   try { localStorage.setItem(ILAST, per.key); } catch (e) {}
   const bairros = areasAlvo(per), cidade = cidadeTop();
-  const st = t => { MP.ind.msg = t; miniAtualizar(); if (MP.pxOpen) cartao(); };
+  const st = t => { MP.ind.msg = t; miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao(); };
   MP.ind = { busy: true, msg: '', err: '' };
   st(`Prospector escolhendo as indicações em ${bairros.join(', ')}…`);
   try {
@@ -1221,7 +1251,7 @@ async function gerarInd(manual) {
     try { if (!e.vazio) localStorage.removeItem(ILAST); } catch (_) {}
     MP.ind = { busy: false, msg: '', err: e.vazio ? `Não achei empresas novas em ${bairros.join(', ')}. Tente "Gerar indicações agora" depois de montar o roteiro.` : 'Não consegui gerar as indicações agora. Tento de novo na próxima vez que você abrir o app.' };
   }
-  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+  miniAtualizar(); refresh(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function autoInd() {
   const cfg = icfg(); if (cfg.freq === 'off' || MP.ind.busy || MP.indTentou) return;
@@ -1262,7 +1292,7 @@ async function miniAtualizar(re) {
   const ch = $m('mpMiniCats');
   if (ch) ch.innerHTML = CATS.filter(c => c[0] !== 'sug').map(([k, n, c]) => { const q = cnt(k); return q ? `<button type="button" class="mpmc" data-mpminicat="${k}" style="--c:${c}"><i></i>${esc(n.replace(/^[◆❄★] /, ''))}<b>${q}</b></button>` : ''; }).join('')
     || `<span class="mpmc-v">Cadastre clientes para vê-los no mapa</span>`;
-  const li = $m('mpMiniInd'); if (li) { const h = miniLista(); li.innerHTML = h; li.hidden = !h; }
+  const li = $m('mpMiniInd'); if (li) { li.innerHTML = ''; li.hidden = true; }      /* plano e indicações agora ficam no cartão da Equipe IA */
   if (!M0.map) {
     if (M0.loading) return;
     M0.loading = true;
@@ -1296,8 +1326,11 @@ async function miniAtualizar(re) {
   else if (F.length) M0.map.setView(F[0], 15, { animate: false });
 }
 function miniMount() {
-  const v = $m('v_home'), hero = v && v.querySelector('.hero');
-  if (!hero || !state.ready) return;
+  if (!state.ready) return;
+  autoInd();
+  autoAgente();
+  const slot = $m('hmMapa');          // o minimapa mora na aba "Mapa" do Início
+  if (!slot) return;
   estilos();
   if (!MP.mini) {
     const el = document.createElement('section'); el.className = 'mpmini'; el.setAttribute('aria-label', 'Mapa da carteira');
@@ -1306,6 +1339,7 @@ function miniMount() {
         <div class="mpmini-top" data-go="mapa"><b>Sua carteira no mapa</b><span id="mpMiniSub"></span></div>
         <button type="button" class="mpmini-open" data-go="mapa" aria-label="Abrir o mapa em tela cheia">${SVG('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>', 18)}</button>
         <div class="mpmini-side" role="group" aria-label="Ações do mapa">
+          <button type="button" data-mpminiact="busca" aria-label="Buscar comércio ou cliente">${ic('search', 19)}<span>Buscar</span></button>
           <button type="button" data-mpminiact="perto" aria-label="Perto de mim">${ic('target', 19)}<span>Perto</span></button>
           <button type="button" data-mpminiact="px" class="px" aria-label="Prospectar nesta área">${SVG(IC_EST, 19)}<span>Prospectar</span></button>
           <button type="button" data-mpminiact="novo" aria-label="Novo estabelecimento">${ic('plus', 19)}<span>Novo</span></button>
@@ -1316,12 +1350,34 @@ function miniMount() {
       <div id="mpMiniInd"></div>`;
     MP.mini = { el, map: null, layer: null, sig: '' };
   }
-  const re = MP.mini.el.previousElementSibling !== hero;
-  if (re) hero.after(MP.mini.el);
+  const re = MP.mini.el.parentNode !== slot;
+  if (re) slot.appendChild(MP.mini.el);
   miniAtualizar(re);
-  autoInd();
-  autoAgente();
 }
+window.mpIndCount = () => { try { return indicacoes().length; } catch (e) { return 0; } };
+/* conteúdo das abas "Plano do mapa" e "Indicações" do cartão Equipe IA, no Início */
+function homeRefresh() { clearTimeout(MP.tHome); MP.tHome = setTimeout(() => { if (state.view === 'home' && typeof window.renderHome === 'function') window.renderHome(); }, 250); }
+function indRow(i) {
+  return `<button type="button" class="row" data-mpind="${esc(i.id)}"><span class="av" style="background:${COR.ind};color:#fff">◆</span><span class="main"><span class="t">${esc(i.nome)}</span><span class="s">${esc([i.ramo, i.tpv ? 'TPV ' + i.tpv : '', i.bairro, i.ag ? 'na agenda ' + quandoTxt(i.dia) : i.dia > today() ? quandoTxt(i.dia) : ''].filter(Boolean).join(' · '))}</span></span>${ic('chev', 18)}</button>`;
+}
+window.mpPlanoHome = () => {
+  const P = MP.plano, A = P.data === today() ? P.acoes || [] : [];
+  let h = '';
+  if (MP.rel2.busy) h += `<div class="thinking"><i></i>Lendo ${MP.rel2.n || ''} relatórios de visita…</div>`;
+  else if (P.busy) h += `<div class="thinking"><i></i>Montando o plano de hoje com base nos seus relatórios…</div>`;
+  if (A.length) h += `<div class="mpplano">${A.slice(0, 3).map((a, i) => `<button type="button" class="mpacao" data-mpacao="${i}"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span>${a.filtro || a.ids.length ? '<em>Ver no mapa ›</em>' : ''}</button>`).join('')}</div>`;
+  else if (!P.busy && !MP.rel2.busy) h += `<div class="hint">O agente lê o que você escreve nos relatórios (quem usa Rede, quem travou na RAV ou na taxa…) e monta as ações do dia no mapa. Roda sozinho uma vez por dia útil.</div>`;
+  if (!P.busy && !MP.rel2.busy) h += `<button type="button" class="lnk" data-mpplanogo style="align-self:flex-start">${A.length ? 'Refazer o plano' : 'Montar o plano agora'}</button>`;
+  return h;
+};
+window.mpIndHome = () => {
+  const I = indicacoes(), soS = I.filter(i => !i.ag).length, hj = I.filter(i => i.dia <= today()), V = (hj.length ? hj : I).slice(0, 3);
+  let h = '';
+  if (MP.ind.busy) h += `<div class="thinking"><i></i>${esc(MP.ind.msg || 'Prospector escolhendo as indicações…')}</div>`;
+  if (I.length) h += `<div class="list">${V.map(indRow).join('')}</div><div class="iaacts">${soS ? `<button type="button" class="btn sm primary" data-mpagtodas>${ic('cal', 16)}Mandar para a agenda</button>` : ''}<button type="button" class="btn sm" data-mpminicat="ind">${ic('pin', 16)}Ver no mapa (${I.length})</button></div>`;
+  else if (!MP.ind.busy) h += `<div class="hint">${esc(MP.ind.err || 'O Prospector escolhe sozinho empresas para visitar perto do seu roteiro, com TPV estimado e ramo.')}</div><button type="button" class="btn sm" data-mpindgo style="align-self:flex-start">${SVG(IC_EST, 16)}Gerar indicações agora</button>`;
+  return h;
+};
 (function () {                 // depois de cada desenho do Início, recoloca o minimapa abaixo do resumo
   const orig = window.renderHome;
   if (typeof orig !== 'function' || orig.__mp) return;
@@ -1661,7 +1717,7 @@ async function relIA(manual) {
   const P = relPendentes().slice(0, 75);
   if (!P.length) { if (manual) toast('Os relatórios já estão lidos'); return; }
   const adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || []), ...ADQ_RX.map(a => a[0])])];
-  MP.rel2 = { busy: true, n: P.length }; if (MP.pxOpen) cartao(); miniAtualizar();
+  MP.rel2 = { busy: true, n: P.length }; if (MP.pxOpen) cartao(); miniAtualizar(); homeRefresh();
   try {
     for (let i = 0; i < P.length; i += 25) {
       const B = P.slice(i, i + 25);
@@ -1688,7 +1744,7 @@ Responda só com JSON: {"itens":[{"id":"","adq":"","motivos":[],"taxa":"","resum
       saveREL(); refresh();
     }
   } catch (e) { if (manual) toast('Não consegui ler os relatórios agora.'); }
-  MP.rel2 = { busy: false }; refresh(); miniAtualizar(); if (MP.pxOpen) cartao();
+  MP.rel2 = { busy: false }; refresh(); miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function relOpcoes() {
   const A = {}, Mo = {};
@@ -1724,7 +1780,7 @@ try { const o = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (o && o.dat
 async function gerarPlano(manual) {
   const S = IA(); if (!S) { if (manual) toast('A IA ainda não está configurada no Supabase.'); return; }
   if (MP.plano.busy) return;
-  MP.plano = { ...MP.plano, busy: true }; miniAtualizar(); if (MP.pxOpen) cartao();
+  MP.plano = { ...MP.plano, busy: true }; miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao();
   const t = today(), dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   try {
     const C = (state.leads || []).filter(l => l.etapa !== 'fechado').map(l => {
@@ -1760,7 +1816,7 @@ Responda só com JSON: {"acoes":[{"titulo":"","texto":"","filtro":"","ids":[]}]}
     MP.plano = { busy: false, data: t, acoes: A };
     try { localStorage.setItem(PKEY, JSON.stringify({ data: t, acoes: A })); } catch (e) {}
   } catch (e) { MP.plano = { ...MP.plano, busy: false }; if (manual) toast('O agente não conseguiu montar o plano agora. Tente de novo.'); }
-  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+  miniAtualizar(); refresh(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function autoAgente() {
   if (MP.agTentou || !IA() || !state.ready || state.local) return;
@@ -1964,9 +2020,132 @@ function pzLead(l, modo) {
   pzShow(inp, usarIA ? l.proposta.ia : null, l.id);
 }
 
+/* ---------- busca (lupa): carteira, sugestões, comércios do mapa, OpenStreetMap e base da Receita ---------- */
+const BUS = { q: '', t: 0, osm: null, rec: null, busyO: false, busyR: false, seq: 0 };
+function buscaLocal(q) {
+  const n = nrm(q), d = dig(q), R = { L: [], S: [], C: [] };
+  if (n.length < 2 && d.length < 4) return R;
+  const tem = s => nrm(s || '').includes(n);
+  (state.leads || []).forEach(l => {
+    if (R.L.length >= 6) return;
+    if (tem(l.nome) || tem(l.razao) || (d.length >= 4 && dig(l.cnpj).includes(d)) || tem(l.contato) || tem(l.decisor)) R.L.push(l);
+  });
+  MP.sug.forEach(x => { if (R.S.length < 4 && (tem(nomeJ(x.j)) || tem(x.j.razao_social) || (d.length >= 4 && x.d.includes(d)))) R.S.push(x); });
+  MP.com.items.forEach(c => { if (R.C.length < 5 && c.t.name && tem(c.t.name)) R.C.push(c); });
+  return R;
+}
+async function buscaOSM(q, seq) {
+  const b = MP.map.getBounds(), c = MP.map.getCenter(), pad = 0.12;
+  const vb = [Math.min(b.getWest(), c.lng - pad), Math.max(b.getNorth(), c.lat + pad), Math.max(b.getEast(), c.lng + pad), Math.min(b.getSouth(), c.lat - pad)].map(v => v.toFixed(4)).join(',');
+  const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&extratags=1&countrycodes=br&accept-language=pt-BR&bounded=1&viewbox=${vb}&q=${encodeURIComponent(q)}`;
+  try {
+    const r = await nomi(u); if (!r.ok) return [];
+    const J = await r.json();
+    return (J || []).map(x => {
+      const a = x.address || {}, e = x.extratags || {}, com = ['shop', 'amenity', 'craft', 'office', 'leisure', 'tourism', 'healthcare'].includes(x.category);
+      const t = { name: x.name || '', 'addr:street': a.road || '', 'addr:housenumber': a.house_number || '', 'addr:suburb': a.suburb || a.neighbourhood || '', 'addr:city': a.city || a.town || '',
+        phone: e.phone || e['contact:phone'] || '', 'contact:whatsapp': e['contact:whatsapp'] || '', opening_hours: e.opening_hours || '', website: e.website || e['contact:website'] || '', 'contact:instagram': e['contact:instagram'] || '' };
+      if (com) t[x.category === 'healthcare' ? 'amenity' : x.category] = x.type;
+      return { com, id: String(x.osm_type || 'n')[0] + x.osm_id, p: { lat: +x.lat, lng: +x.lon }, t, nome: x.name || String(x.display_name || '').split(',')[0], end: String(x.display_name || '').split(',').slice(x.name ? 1 : 0, 4).join(',').trim(), tipo: com ? comTipo(t) : x.addresstype === 'road' ? 'Rua' : 'Lugar' };
+    });
+  } catch (e) { return []; }
+}
+async function buscaRec(q) {
+  if (!temBase()) return [];
+  const d = dig(q);
+  try {
+    const exc = (state.leads || []).map(l => dig(l.cnpj)).filter(x => x.length === 14);
+    const rows = await comTempo(VCS.base.buscar({ p_cnaes: null, p_texto: d.length === 14 ? d : q, p_municipio: d.length === 14 ? null : pxNorm(MP.cidade || cidadeTop()) || null, p_bairros: null, p_cep_ref: null,
+      p_so_tel: false, p_novas_meses: null, p_porte: null, p_excluir: exc.length ? exc : null, p_limite: 6, p_offset: 0 }), 20000, 'base da Receita');
+    return (rows || []).map(r => pxItem(r, {}));
+  } catch (e) { return []; }
+}
+function buscaDigitou(v, ja) {
+  BUS.q = v.trim(); clearTimeout(BUS.t);
+  const x = $m('mpQx'); if (x) x.hidden = !BUS.q;
+  BUS.osm = null; BUS.rec = null; BUS.busyO = BUS.busyR = false;
+  if (BUS.q.length < 2) { buscaRes(); return; }
+  buscaRes();
+  if (BUS.q.length < 3) return;
+  BUS.t = setTimeout(buscaRemota, ja ? 0 : 700);
+}
+async function buscaRemota() {
+  const q = BUS.q, seq = ++BUS.seq; if (!q || q.length < 3 || !MP.map) return;
+  BUS.busyO = BUS.busyR = true; buscaRes();
+  buscaRec(q).then(R => { if (seq !== BUS.seq) return; BUS.rec = R; BUS.busyR = false; buscaRes(); });
+  const O = await buscaOSM(q, seq); if (seq !== BUS.seq) return;
+  BUS.osm = O; BUS.busyO = false; buscaRes();
+}
+function buscaRes() {
+  const el = $m('mpRes'); if (!el) return;
+  if (!BUS.q || BUS.q.length < 2 || BUS.fechado) { el.hidden = true; el.innerHTML = ''; return; }
+  const L = buscaLocal(BUS.q), grp = (t, it) => it ? `<div class="mpres-g">${t}</div>${it}` : '';
+  const row = (k, cor, nome, sub, oco) => `<button type="button" class="mpres-i" data-mpres="${k}"><i style="--c:${cor}"${oco ? ' class="oco"' : ''}></i><span><b>${esc(nome)}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</span></button>`;
+  let h = '';
+  h += grp('Na sua carteira', L.L.map(l => { const c = catDe(l); return row('L:' + l.id, COR[c], l.nome, [UM[c], l.bairro, dig(l.cnpj) ? l.cnpj : ''].filter(Boolean).join(' · ')); }).join(''));
+  h += grp('Sugestões do Prospector', L.S.map(x => row('S:' + x.d, indAtiva(x) ? COR.ind : COR.sug, nomeJ(x.j), [ramoDe(x), tcase(x.j.bairro || '')].filter(Boolean).join(' · '), !indAtiva(x))).join(''));
+  const vistos = new Set(L.C.map(c => c.id));
+  const O = (BUS.osm || []).filter(o => o.nome && !vistos.has(o.id));
+  h += grp('Comércios e lugares', [...L.C.map(c => row('C:' + c.id, '#5F6B7A', c.t.name, [comTipo(c.t), comEnd(c.t)].filter(Boolean).join(' · '))),
+    ...O.map((o, i) => row('N:' + i, o.com ? '#5F6B7A' : '#9AA3AD', o.nome, [o.tipo, o.end].filter(Boolean).join(' · '), !o.com))].join(''));
+  if (BUS.busyO) h += `<div class="mpres-w"><i></i>Procurando no mapa…</div>`;
+  h += grp('Na Receita (CNPJ)', (BUS.rec || []).map((x, i) => row('R:' + i, '#C8102E', nomeJ(x.j), [x.j.cnae_fiscal_descricao, tcase(x.j.bairro || ''), cnpjMask(x.d)].filter(Boolean).join(' · '), true)).join(''));
+  if (BUS.busyR) h += `<div class="mpres-w"><i></i>Procurando na base da Receita…</div>`;
+  if (!h) h = BUS.q.length < 3 ? `<div class="mpres-v">Continue digitando…</div>` : `<div class="mpres-v">Nada encontrado para "${esc(BUS.q)}". Tente outro nome, o CNPJ ou a rua.</div>`;
+  el.innerHTML = h; el.hidden = false;
+}
+function buscaFechar(limpar) {
+  BUS.fechado = true; const el = $m('mpRes'); if (el) el.hidden = true;
+  const i = $m('mpQ'); if (i) { i.blur(); if (limpar) { i.value = ''; BUS.q = ''; const x = $m('mpQx'); if (x) x.hidden = true; } }
+}
+async function buscaEscolher(k) {
+  const tipo = k[0], v = k.slice(2);
+  buscaFechar(false);
+  MP.rel = ''; MP.soIds = null; MP.pxOpen = false; novoFim(); toqueFim(); fimAjuste();
+  if (tipo === 'L') {
+    const l = find(v); if (!l) return;
+    MP.on[catDe(l)] = true; MP.seg = ''; MP.per = 'tudo';
+    desenhar();
+    if (MP.pts.has(v)) { selecionar(v); MP.map.setView([MP.pts.get(v).x.p.lat, MP.pts.get(v).x.p.lng], Math.max(MP.map.getZoom(), 17)); }
+    else { toast(l.nome + ' ainda não tem ponto no mapa. Marque o lugar.'); ajustar(v); }
+  } else if (tipo === 'S') {
+    const x = MP.sug.get(v); if (!x) return;
+    MP.on[indAtiva(x) ? 'ind' : 'sug'] = true; MP.seg = '';
+    if (!x.p) { toast('Localizando o endereço…'); const p = await geoSug(x, null); x.p = p && p !== 'pare' ? p : { ...espalha(MP.map.getCenter(), x.d), q: 'aprox' }; saveSug(); }
+    desenhar(); selecionar('s:' + v);
+  } else if (tipo === 'C' || tipo === 'N') {
+    let c;
+    if (tipo === 'C') c = MP.com.items.get(v);
+    else {
+      const o = (BUS.osm || [])[+v]; if (!o) return;
+      if (!o.com) { MP.map.setView([o.p.lat, o.p.lng], 17); toast(o.nome); return; }
+      c = MP.com.items.get(o.id) || { id: o.id, p: o.p, t: o.t }; MP.com.items.set(c.id, c);
+    }
+    if (!c) return;
+    MP.com.on = true; MP.com.pick = null;
+    MP.map.setView([c.p.lat, c.p.lng], Math.max(MP.map.getZoom(), 18));
+    MP.sel = 'c:' + c.id; desenhar(); centrar(c.p);
+  } else if (tipo === 'R') {
+    const it = (BUS.rec || [])[+v]; if (!it) return;
+    const ja = naCarteira(it.d); if (ja) return buscaEscolher('L:' + ja.id);
+    let x = MP.sug.get(it.d);
+    if (!x) { x = sugDe(it, pxSegDe(it.j.cnae) || ''); MP.sug.set(x.d, x); }
+    MP.on.sug = true;
+    if (!x.p || x.p.q === 'aprox') {
+      toast('Localizando o endereço na Receita…');
+      const p = await geoSug(x, null);
+      x.p = p && p !== 'pare' ? p : { ...espalha(MP.map.getCenter(), x.d), q: 'aprox' };
+      if (!p || p === 'pare') x.geo = 'miss';
+    }
+    saveSug(); desenhar(); selecionar('s:' + x.d);
+    MP.map.setView([x.p.lat, x.p.lng], Math.max(MP.map.getZoom(), 17));
+    rankIA([x], MP.cidade || cidadeTop());
+  }
+}
+
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque],[data-mpminicat],[data-mpminiact]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque],[data-mpminicat],[data-mpminiact],[data-mpres]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -1999,6 +2178,7 @@ document.addEventListener('click', e => {
   else if (d.mpplanogo !== undefined) (async () => { await relIA(false); await gerarPlano(true); })();
   else if (d.mpacao !== undefined) aplicarAcao(+d.mpacao, !b.closest('#v_mapa'));
   else if (d.mpsoids !== undefined) { MP.soIds = null; desenhar(); verTodos(true); }
+  else if (d.mpres) buscaEscolher(d.mpres);
   else if (d.mptab) { MP.tab = d.mptab; cartao(); }
   else if (d.mpminicat) { Object.keys(MP.on).forEach(k => { MP.on[k] = k === d.mpminicat; }); MP.rel = ''; MP.soIds = null; MP.per = 'tudo'; MP.seg = ''; MP.sel = null; MP.pxOpen = false; MP.fitted = false; go('mapa'); }
   else if (d.mpminiact) { MP.acao = d.mpminiact; MP.rel = ''; MP.soIds = null; MP.sel = null; MP.pxOpen = false; go('mapa'); }
@@ -2052,7 +2232,7 @@ window.mpOpen = async function () {
   desenhar();
   if (MP.acao) {
     const a = MP.acao; MP.acao = null;
-    setTimeout(() => { if (a === 'perto') pertoDeMim(); else if (a === 'novo') novoIniciar(null, true); else if (a === 'px') { MP.pxOpen = true; fimAjuste(); desenhar(); } }, 120);
+    setTimeout(() => { if (a === 'perto') pertoDeMim(); else if (a === 'novo') novoIniciar(null, true); else if (a === 'px') { MP.pxOpen = true; fimAjuste(); desenhar(); } else if (a === 'busca') { const i = $m('mpQ'); if (i) i.focus(); } }, 120);
   }
   if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else if (!String(id).startsWith('s:')) ajustar(id); }, 80); }
   localizar();
