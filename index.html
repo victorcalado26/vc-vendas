@@ -5051,4 +5051,46 @@ async function gsFichaIa(id){const l=find(id);if(!l||!l.gsProp)return;if(!SAMPLE
 <script src="roteirista.js"></script>
 <script src="mapa.js"></script>
 <script src="avisos.js"></script>
+<div id="ptr" aria-hidden="true"><i></i></div>
+<style>
+#ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:99999;width:42px;height:42px;margin-left:-21px;border-radius:50%;background:#fff;box-shadow:0 6px 20px rgba(28,21,23,.22);display:grid;place-items:center;transform:translateY(-64px);opacity:0;pointer-events:none;transition:transform .22s ease,opacity .22s ease}
+#ptr.puxando{transition:none}
+#ptr i{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(28,21,23,.14);border-top-color:#C8102E;box-sizing:border-box}
+#ptr.pronto i{border-color:#C8102E;border-right-color:rgba(28,21,23,.14)}
+#ptr.girando i{animation:ptrgira .7s linear infinite}
+@keyframes ptrgira{to{transform:rotate(360deg)}}
+</style>
+<script>
+/* puxar a tela para baixo (no topo) atualiza o app — funciona no navegador e no app instalado */
+(function(){
+  const el=document.getElementById('ptr'),LIM=70;let y0=null,x0=0,dy=0,on=false;
+  const fora=t=>!!(t&&t.closest&&t.closest('.leaflet-container,.sheet,.mpcard,.mpres,.mpbusca,#mpPz,#pzScroll,input,textarea,select,[data-noptr]'));
+  const topo=()=>(window.scrollY||document.documentElement.scrollTop||0)<=0;
+  const zera=()=>{y0=null;on=false;dy=0;el.classList.remove('puxando','pronto');el.style.transform='';el.style.opacity='';el.firstChild.style.transform=''};
+  document.addEventListener('touchstart',e=>{
+    if(el.classList.contains('girando'))return;
+    if(e.touches.length!==1||!topo()||document.body.style.overflow==='hidden'||fora(e.target)){y0=null;return}
+    y0=e.touches[0].clientY;x0=e.touches[0].clientX;dy=0;on=false;
+  },{passive:true});
+  document.addEventListener('touchmove',e=>{
+    if(y0==null)return;
+    if(e.touches.length!==1){zera();return}
+    const d=e.touches[0].clientY-y0,dx=Math.abs(e.touches[0].clientX-x0);
+    if(!on){if(d<8)return;if(dx>d||!topo()){y0=null;return}on=true}
+    if(d<=0){zera();return}
+    dy=Math.min(d*.5,LIM*1.35);
+    el.classList.add('puxando');el.classList.toggle('pronto',dy>=LIM);
+    el.style.opacity=Math.min(1,dy/(LIM*.6));el.style.transform=`translateY(${dy-20}px)`;el.firstChild.style.transform=`rotate(${dy*5}deg)`;
+    if(e.cancelable)e.preventDefault();
+  },{passive:false});
+  const fim=()=>{
+    if(!on){y0=null;return}
+    if(dy>=LIM){el.classList.remove('puxando','pronto');el.classList.add('girando');el.style.opacity='1';el.style.transform=`translateY(${LIM-14}px)`;el.firstChild.style.transform='';setTimeout(()=>location.reload(),280)}
+    else zera();
+    y0=null;on=false;
+  };
+  document.addEventListener('touchend',fim,{passive:true});
+  document.addEventListener('touchcancel',()=>{if(!el.classList.contains('girando'))zera()},{passive:true});
+})();
+</script>
 </body></html>
