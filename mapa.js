@@ -11,6 +11,7 @@
    - Novo estabelecimento pelo mapa: botão + (usa o GPS) ou toque longo no lugar; depois "Achar CNPJ" busca na Receita.
    - Agente do mapa: lê os relatórios de visita (quem usa Rede, quem travou na RAV/antecipação, na taxa…), cria os
      filtros "Relatórios" do mapa e monta um plano do dia; o Prospector usa isso para escolher e escrever as mensagens.
+   - Proposta no pin: taxa de hoje x proposta do concorrente x Getnet, com cálculo em R$; salva na ficha e abre a apresentação.
    - Minimapa no Início, logo abaixo do resumo vermelho: toque para abrir o mapa; lista as indicações do dia.
    - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
@@ -55,7 +56,7 @@ const MP = {
   sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null, passo: '', err: '', parar: false },
   com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: '',
   ind: { busy: false, msg: '', err: '' }, indTentou: false, mini: null, gq: { fila: [], on: false },
-  rel: '', soIds: null, rel2: { busy: false }, plano: { busy: false, data: '', acoes: [] }, lc: null, novo: null, agTentou: false, relTentou: false
+  rel: '', soIds: null, rel2: { busy: false }, plano: { busy: false, data: '', acoes: [] }, lc: null, novo: null, agTentou: false, relTentou: false, pz: null
 };
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -265,6 +266,16 @@ function estilos() {
 .mpacao em{font-style:normal;font-size:12.5px;font-weight:700;color:#7C3AED}
 .mpsec .card-h{margin:0}
 .mpsel[hidden]{display:none}
+.mppz{position:fixed;inset:0;z-index:150;background:rgba(28,21,23,.45);display:flex;justify-content:center;align-items:flex-end}
+.mppz[hidden]{display:none}
+.mppz-in{background:var(--bg);width:100%;max-width:640px;height:94dvh;border-radius:24px 24px 0 0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 -10px 40px rgba(28,21,23,.25)}
+.mppz-h{padding:12px 14px;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+.mppz-h .main{display:flex;flex-direction:column;min-width:0}
+.mppz-h b{font:700 17px/1.2 var(--fd)}
+.mppz-h span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mppz-b{flex:1;overflow:auto;padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px;-webkit-overflow-scrolling:touch}
+.mppz-f{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);background:var(--bg)}
+.mppz-f .btn{flex:1 1 auto}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -536,11 +547,13 @@ function cartao() {
     ${cat === 'ind' ? `<div class="mpsub" style="color:${COR.ind}"><b>◆ Indicado pelo Prospector IA</b>${l.proxData ? ' · visita na agenda ' + quandoTxt(l.proxData) : ''}</div>` : ''}
     ${cat === 'perd' && l.motivoPerda ? `<div class="mpsub">Motivo da perda: <b>${esc(l.motivoPerda)}</b></div>` : ''}
     ${rel}
+    ${pzResumoPin(l)}
     ${p.q === 'visita' ? `<div class="mpsub">Ponto do GPS do check-in.</div>` : ''}
     ${ap ? `<div class="mpwarn">Ponto aproximado (${ap}). Toque em Ajustar ponto quando estiver no cliente.</div>` : ''}
     ${cn}
     <div class="mpacts">
       <button type="button" class="btn sm primary" data-open="${esc(l.id)}">Abrir ficha</button>
+      <button type="button" class="btn sm" data-mppz="${esc(l.id)}">${ic('spark', 16)}${l.propMapa ? 'Ver proposta' : 'Proposta'}</button>
       ${isOpen(l) ? `<button type="button" class="btn sm" data-checkin="${esc(l.id)}">${ic('pin', 16)}Check-in</button>` : ''}
       <a class="btn sm" href="${rota(p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>
       ${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>` : ''}
@@ -1613,9 +1626,178 @@ function aplicarAcao(i, abrir) {
   if (abrir) go('mapa'); else { desenhar(); verTodos(true); }
 }
 
+/* ---------- proposta e comparação no pin (hoje x concorrente x Getnet), salva na ficha ---------- */
+const pnum = v => { const x = parseFloat(String(v == null ? '' : v).replace(/\s/g, '').replace('%', '').replace(',', '.')); return isFinite(x) ? x : null; };
+function preal(v) {           // R$ digitado: "30.000", "30000", "1.234,56"
+  let s = String(v == null ? '' : v).replace(/[^\d,.]/g, '');
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, '');
+  return +s || 0;
+}
+const real = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const pct = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+const MDR0 = () => ({ deb: '', av: '', p6: '', p12: '' });
+const sv = v => v == null || v === '' ? '' : String(v).replace('.', ',');
+function ofertaGN(S, tpv) {
+  if (S.offer) { const o = GN.offers.find(x => x.id === S.offer); if (o) return o; }
+  return GN.offers.find(x => x.id === (tpv < 30000 ? 'pj10' : tpv < 40000 ? 'pj30' : tpv < 60000 ? 'pj40' : 'pj60')) || GN.offers[0];
+}
+function taxaLado(S, m, tpv, set) {
+  if (S.modo === 'gn') return gnRate(ofertaGN(S, tpv), set || S.set || 'promo', m);
+  const n = m === 'deb' ? 0 : +m;
+  const base = m === 'deb' ? pnum(S.mdr.deb) : n === 1 ? pnum(S.mdr.av) : n <= 6 ? pnum(S.mdr.p6) : (pnum(S.mdr.p12) != null ? pnum(S.mdr.p12) : pnum(S.mdr.p6));
+  if (base == null) return null;
+  const rav = pnum(S.rav); if (m === 'deb' || !S.ant || !rav) return base;
+  return +((1 - (1 - base / 100) * (1 - rav / 100 * (n + 1) / 2)) * 100).toFixed(2);
+}
+function calcLado(S, D, set) {
+  const tpv = preal(D.tpv), np = String(D.np || '3');
+  const sh = [['deb', pnum(D.mix.deb) || 0], ['1', pnum(D.mix.av) || 0], [np, pnum(D.mix.parc) || 0]].filter(x => x[1] > 0);
+  const r = { deb: taxaLado(S, 'deb', tpv, set), av: taxaLado(S, '1', tpv, set), parc: taxaLado(S, np, tpv, set) };
+  let w = 0, s = 0; const miss = [];
+  sh.forEach(([m, x]) => { const t = taxaLado(S, m, tpv, set); if (t == null) miss.push(m); else { w += x * t; s += x; } });
+  if (!s) return { vazio: true, r };
+  const p = w / s, alug = preal(S.alug), taxa = tpv * p / 100;
+  return { p, taxa, alug, total: taxa + alug, r, miss, tpv };
+}
+function pzIni(l) {
+  if (l.propMapa) { const o = JSON.parse(JSON.stringify(l.propMapa)); delete o.v; delete o.ts; return o; }
+  const T = l.taxas || {}, fin = t => t ? { deb: sv(t.deb), av: sv(t['1']), p6: sv(t['6'] != null ? t['6'] : t['3'] != null ? t['3'] : t['2']), p12: sv(t['12'] != null ? t['12'] : t['10']) } : MDR0();
+  const mx = l.mix || {}, tot = MODS.reduce((a, [m]) => a + (+mx[m] || 0), 0);
+  let mix = { deb: '30', av: '40', parc: '30' }, np = '3';
+  if (tot > 0) { let pr = 0, bv = -1; MODS.forEach(([m]) => { if (m !== 'deb' && m !== '1') { const v = +mx[m] || 0; pr += v; if (v > bv) { bv = v; np = m; } } }); mix = { deb: String(+mx.deb || 0), av: String(+mx['1'] || 0), parc: String(pr) }; }
+  const temProp = T.prop && Object.values(T.prop).some(v => v != null && v !== '');
+  return { cli: { adq: l.adquirente || '', mdr: fin(T.atual), rav: '', ant: false, alug: '' }, conc: { nome: l.concorrente || '', mdr: fin(T.conc), rav: '', ant: false, alug: '' },
+    our: { modo: temProp ? 'mdr' : 'gn', offer: '', set: 'promo', mdr: fin(T.prop), rav: '', ant: false, alug: '0' }, tpv: l.tpv ? String(l.tpv) : '', mix, np };
+}
+function pzAbrir(id) {
+  const l = find(id); if (!l) return;
+  MP.pz = { id, D: pzIni(l), mud: false };
+  estilos();
+  let el = $m('mpPz');
+  if (!el) { el = document.createElement('div'); el.id = 'mpPz'; el.className = 'mppz'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="mppz-in"><div class="mppz-h"><button type="button" class="iconbtn2" data-mppzx aria-label="Fechar">${ic('left', 22)}</button><div class="main"><b>Proposta e comparação</b><span>${esc(l.nome)}${l.bairro ? ' · ' + esc(l.bairro) : ''}</span></div></div>
+    <div class="mppz-b" id="mpPzB"></div>
+    <div class="mppz-f"><button type="button" class="btn primary" data-mppzsave>${ic('done', 18)}Salvar na ficha</button><button type="button" class="btn" data-mppzshow>Apresentar</button><button type="button" class="btn" data-mppzia>${ic('spark', 16)}Proposta com IA</button><button type="button" class="btn" data-mppzcopy>Copiar resumo</button></div></div>`;
+  pzCorpo();
+  document.body.style.overflow = 'hidden';
+}
+function pzFechar(perguntar) {
+  if (perguntar && MP.pz && MP.pz.mud && !confirm('Sair sem salvar a proposta?')) return;
+  const el = $m('mpPz'); if (el) el.hidden = true;
+  document.body.style.overflow = '';
+  MP.pz = null;
+}
+function pzCorpo() {
+  const P = MP.pz; if (!P) return;
+  const D = P.D, adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || []), D.cli.adq, D.conc.nome].map(a => String(a || '').trim()).filter(Boolean))];
+  const inp = (path, label, val, ph, cls) => `<label class="field${cls ? ' ' + cls : ''}"><span>${label}</span><input inputmode="decimal" data-mpz="${path}" value="${esc(val == null ? '' : val)}" placeholder="${ph || '%'}"></label>`;
+  const mdr = (k, S) => `<div class="cpgrid">${inp(k + '.mdr.deb', 'MDR débito', S.mdr.deb)}${inp(k + '.mdr.av', 'MDR crédito à vista', S.mdr.av)}${inp(k + '.mdr.p6', 'MDR 2x a 6x', S.mdr.p6)}${inp(k + '.mdr.p12', 'MDR 7x a 12x', S.mdr.p12, 'igual 2–6x')}${inp(k + '.rav', 'RAV (% ao mês)', S.rav)}${inp(k + '.alug', 'Aluguel (R$/mês)', S.alug, 'R$')}</div>
+    <label class="keep"><input type="checkbox" data-mpz="${k}.ant" ${S.ant ? 'checked' : ''}>Recebe antecipado (aplica a RAV)</label>`;
+  const sel = (path, lab, v) => `<label class="field"><span>${lab}</span><select data-mpz="${path}"><option value="">Não sei</option>${adqs.map(a => `<option ${a === v ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>`;
+  const o = ofertaGN(D.our, preal(D.tpv));
+  let h = `<div class="cpside" style="border-top:0;padding-top:0"><div class="cphead"><h3>Volume do cliente</h3></div>
+    <div class="cpgrid"><label class="field" style="grid-column:1/-1"><span>TPV mensal (R$)</span><input inputmode="decimal" data-mpz="tpv" value="${esc(D.tpv)}" placeholder="Ex.: 30000"></label>
+    ${inp('mix.deb', 'Débito %', D.mix.deb, '%')}${inp('mix.av', 'À vista %', D.mix.av, '%')}${inp('mix.parc', 'Parcelado %', D.mix.parc, '%')}
+    <label class="field"><span>Parcelas mais comuns</span><select data-mpz="np">${Array.from({ length: 11 }, (_, i) => String(i + 2)).map(n => `<option ${n === String(D.np) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
+    <div class="cpside"><div class="cphead"><h3>Cliente hoje</h3></div>${sel('cli.adq', 'Maquininha que usa hoje', D.cli.adq)}${mdr('cli', D.cli)}
+      <div class="hint">Se você só tem a taxa final do extrato (já com antecipação), coloque no MDR e deixe "Recebe antecipado" desmarcado.</div></div>
+    <div class="cpside"><div class="cphead"><h3>Proposta do concorrente</h3></div>${sel('conc.nome', 'Concorrente', D.conc.nome)}${mdr('conc', D.conc)}</div>
+    <div class="cpside"><div class="cphead"><h3>Nossa proposta (Getnet)</h3><div class="seg"><button type="button" data-mppzmode="gn" aria-pressed="${D.our.modo === 'gn'}">Tabela Getnet</button><button type="button" data-mppzmode="mdr" aria-pressed="${D.our.modo === 'mdr'}">Taxa negociada</button></div></div>`;
+  if (D.our.modo === 'gn') h += `<label class="field"><span>Oferta</span><select data-mpz="our.offer"><option value="">Pela faixa do TPV (${esc(o.tipo + ' ' + o.name)})</option>${GN.offers.map(x => `<option value="${x.id}" ${D.our.offer === x.id ? 'selected' : ''}>${esc(x.tipo + ' ' + x.name)}</option>`).join('')}</select></label>
+    ${o.fixed ? '' : `<div class="seg" style="align-self:flex-start"><button type="button" data-mppzset="promo" aria-pressed="${D.our.set !== 'after'}">Promocional · 6 meses</button><button type="button" data-mppzset="after" aria-pressed="${D.our.set === 'after'}">Após 6 meses</button></div>`}
+    <div class="cpgrid">${inp('our.alug', 'Aluguel (R$/mês)', D.our.alug, 'R$')}</div><div class="hint">Receba Já D2: a taxa da tabela já inclui o recebimento em 2 dias.</div>`;
+  else h += mdr('our', D.our);
+  h += `</div><div class="cpside"><div class="cphead"><h3>Resultado</h3></div><div id="mpPzR"></div></div>`;
+  $m('mpPzB').innerHTML = h;
+  pzRes();
+}
+function pzNomes(D) {
+  const o = ofertaGN(D.our, preal(D.tpv));
+  return { cli: 'Cliente hoje' + (D.cli.adq ? ' · ' + D.cli.adq : ''), conc: 'Concorrente' + (D.conc.nome ? ' · ' + D.conc.nome : ''),
+    our: D.our.modo === 'gn' ? `Getnet ${o.name}${o.fixed ? '' : D.our.set === 'after' ? ' · após 6 meses' : ' · promocional'}` : 'Getnet · negociada' };
+}
+function pzConta(D) {
+  const N = pzNomes(D), C = {};
+  ['cli', 'conc', 'our'].forEach(k => { const c = calcLado(D[k], D); if (!c.vazio) C[k] = c; });
+  const tpv = preal(D.tpv);
+  const eco = k => C[k] && C.our ? C[k].total - C.our.total : null;
+  const depois = D.our.modo === 'gn' && D.our.set !== 'after' && !ofertaGN(D.our, tpv).fixed ? calcLado(D.our, D, 'after') : null;
+  return { N, C, tpv, ecoHoje: eco('cli'), ecoConc: eco('conc'), depois: depois && !depois.vazio ? depois : null };
+}
+function pzRes() {
+  const el = $m('mpPzR'), P = MP.pz; if (!el || !P) return;
+  const D = P.D, R = pzConta(D), K = Object.keys(R.C);
+  if (!R.tpv) { el.innerHTML = '<div class="alert">Coloque o TPV mensal para calcular em reais.</div>'; return; }
+  if (!K.length) { el.innerHTML = '<div class="alert">Preencha as taxas para comparar.</div>'; return; }
+  const ord = K.slice().sort((a, b) => R.C[a].total - R.C[b].total);
+  let h = `<div class="rank">${ord.map((k, i) => { const c = R.C[k], tag = ord.length > 1 ? (i === 0 ? 'mais barata' : i === ord.length - 1 ? 'mais cara' : '') : '';
+    return `<div class="rk ${ord.length > 1 && i === 0 ? 'best' : ord.length > 1 && i === ord.length - 1 ? 'worst' : ''}"><span class="t">${esc(R.N[k])}${tag ? ' · ' + tag : ''}</span><span class="p">${pct(c.p)}</span><span class="c">${real(c.total)} por mês${c.alug ? ` (${real(c.alug)} de aluguel)` : ''}</span></div>`; }).join('')}</div>`;
+  const ln = (v, lab) => v == null ? '' : Math.abs(v) < 1 ? `<div class="eco">${lab}: mesmo custo</div>` : v > 0 ? `<div class="eco">${lab}: economia de ${real(v)} por mês · ${real(v * 12)} por ano</div>` : `<div class="eco neg">${lab}: a nossa fica ${real(-v)} por mês mais cara</div>`;
+  h += ln(R.ecoHoje, 'Getnet x hoje') + ln(R.ecoConc, 'Getnet x concorrente');
+  if (R.depois && R.C.cli) { const v = R.C.cli.total - (R.depois.total); h += `<div class="hint">Depois dos 6 meses: ${pct(R.depois.p)} · ${v >= 0 ? 'economia de ' + real(v) : real(-v) + ' a mais'} por mês contra hoje.</div>`; }
+  const miss = K.filter(k => R.C[k].miss.length);
+  if (miss.length) h += `<div class="hint">Falta taxa de alguma modalidade em: ${miss.map(k => esc(R.N[k])).join(', ')}. Essa parte ficou fora da média.</div>`;
+  const np = String(D.np || '3'), rows = [['deb', 'Débito'], ['av', 'Crédito à vista'], ['parc', 'Crédito ' + np + 'x']];
+  h += `<div class="cmpt"><table><thead><tr><th>Modalidade</th>${K.map(k => `<th>${esc(R.N[k].split(' · ')[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(([m, n]) => {
+    const v = K.map(k => R.C[k].r[m]), def = v.filter(x => x != null), mn = def.length > 1 ? Math.min(...def) : null;
+    return `<tr><td>${n}</td>${v.map(x => `<td class="${x != null && x === mn ? 'min' : ''}">${pct(x)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+  el.innerHTML = h;
+}
+function pzResumoTxt(l, D) {
+  const R = pzConta(D), N = R.N;
+  return [`*Comparação de taxas${l ? ' – ' + l.nome : ''}*`, R.tpv ? `Faturamento: ${real(R.tpv)}/mês` : '',
+    ...['cli', 'conc', 'our'].filter(k => R.C[k]).map(k => `${N[k]}: ${pct(R.C[k].p)} · ${real(R.C[k].total)}/mês`),
+    R.ecoHoje > 0 ? `Economia com a Getnet: ${real(R.ecoHoje)} por mês (${real(R.ecoHoje * 12)} por ano)` : '',
+    R.ecoConc > 0 ? `Contra o concorrente: ${real(R.ecoConc)} por mês a menos` : '',
+    D.our.modo === 'gn' && !ofertaGN(D.our, R.tpv).fixed && D.our.set !== 'after' ? 'Taxa promocional nos primeiros 6 meses.' : ''].filter(Boolean).join('\n');
+}
+async function pzSalvar(quieto) {
+  const P = MP.pz; if (!P) return null;
+  const D = P.D, R = pzConta(D), tpv = preal(D.tpv), np = String(D.np || '3');
+  const lado = S => { const o = {}; MODS.forEach(([m]) => { const t = taxaLado(S, m, tpv); if (t != null) o[m] = t; }); return Object.keys(o).length ? o : null; };
+  let salvo = null;
+  try {
+    await patchLead(P.id, u => {
+      u.propMapa = { v: 1, ts: Date.now(), ...JSON.parse(JSON.stringify(D)) };
+      if (tpv) u.tpv = tpv;
+      const mx = {}; MODS.forEach(([m]) => { mx[m] = 0; }); mx.deb = pnum(D.mix.deb) || 0; mx['1'] = pnum(D.mix.av) || 0; mx[np] = pnum(D.mix.parc) || 0; u.mix = mx;
+      u.taxas = u.taxas || {};
+      [['atual', D.cli], ['conc', D.conc], ['prop', D.our]].forEach(([k, S]) => { const t = lado(S); if (t) u.taxas[k] = t; });
+      if (D.cli.adq) u.adquirente = D.cli.adq;
+      if (D.conc.nome) u.concorrente = D.conc.nome;
+      const e = R.ecoHoje != null && R.ecoHoje > 0 ? `: economia de ${real(R.ecoHoje)} por mês` : R.ecoConc != null && R.ecoConc > 0 ? `: ${real(R.ecoConc)} por mês abaixo do concorrente` : '';
+      u.historico = [...(u.historico || []), { d: today(), t: 'Proposta e comparação salvas pelo mapa' + e }].slice(-40);
+      salvo = u; return u;
+    }, quieto ? undefined : 'Proposta salva na ficha');
+    if (MP.pz) MP.pz.mud = false;
+  } catch (e) { toast('Não foi possível salvar'); return null; }
+  refresh();
+  return salvo;
+}
+function pzResumoPin(l) {      // linha do cartão do pin
+  const D = l.propMapa; if (!D) return '';
+  const R = pzConta(D); if (!R.C.our) return '';
+  const it = [`Getnet ${pct(R.C.our.p)}`, R.C.cli ? `hoje ${pct(R.C.cli.p)}` : '', R.C.conc ? `${esc(D.conc.nome || 'concorrente')} ${pct(R.C.conc.p)}` : ''].filter(Boolean).join(' · ');
+  const e = R.ecoHoje > 0 ? ` → economia de ${real(R.ecoHoje)}/mês` : '';
+  return `<div class="mprel">${ic('spark', 14)}<span><b>Proposta (${new Date(D.ts || Date.now()).toLocaleDateString('pt-BR')}):</b> ${it}${e}</span></div>`;
+}
+async function pzApresentar(ia) {
+  const P = MP.pz; if (!P) return;
+  const l = await pzSalvar(true); if (!l) return;
+  const oid = P.D.our.modo === 'gn' ? ofertaGN(P.D.our, preal(P.D.tpv)).id : '';
+  pzFechar(false);
+  const base = { ...pzFromLead(l), offer: oid };
+  if (ia) { pzOpen(l.id, base); return; }
+  const usarIA = l.proposta && l.proposta.ts && l.proposta.ts > (l.propMapa && l.propMapa.ts || 0) - 1;
+  const inp = usarIA ? l.proposta.inp : base;
+  try { PZ.inp = JSON.parse(JSON.stringify(inp)); } catch (e) {}
+  pzShow(inp, usarIA ? l.proposta.ia : null, l.id);
+}
+
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -1648,11 +1830,28 @@ document.addEventListener('click', e => {
   else if (d.mpplanogo !== undefined) (async () => { await relIA(false); await gerarPlano(true); })();
   else if (d.mpacao !== undefined) aplicarAcao(+d.mpacao, !b.closest('#v_mapa'));
   else if (d.mpsoids !== undefined) { MP.soIds = null; desenhar(); verTodos(true); }
+  else if (d.mppz) pzAbrir(d.mppz);
+  else if (d.mppzx !== undefined) pzFechar(true);
+  else if (d.mppzsave !== undefined) pzSalvar(false);
+  else if (d.mppzshow !== undefined) pzApresentar(false);
+  else if (d.mppzia !== undefined) pzApresentar(true);
+  else if (d.mppzcopy !== undefined) { const l = MP.pz && find(MP.pz.id); if (MP.pz) navigator.clipboard.writeText(pzResumoTxt(l, MP.pz.D)).then(() => toast('Resumo copiado. Cole no WhatsApp.'), () => toast('Não consegui copiar')); }
+  else if (d.mppzmode && MP.pz) { MP.pz.D.our.modo = d.mppzmode; MP.pz.mud = true; pzCorpo(); }
+  else if (d.mppzset && MP.pz) { MP.pz.D.our.set = d.mppzset; MP.pz.mud = true; pzCorpo(); }
   else if (d.mpfix) ajustar(d.mpfix);
   else if (d.mpver) { try { closeSheet('sDetail'); } catch (err) {} window.mpFoco(d.mpver); go('mapa'); }
 });
+function pzSetCampo(t) {
+  const P = MP.pz; if (!P || !t.dataset.mpz) return false;
+  const k = t.dataset.mpz.split('.'); let o = P.D;
+  for (let i = 0; i < k.length - 1; i++) { o[k[i]] = o[k[i]] || {}; o = o[k[i]]; }
+  o[k[k.length - 1]] = t.type === 'checkbox' ? t.checked : t.value;
+  P.mud = true; return true;
+}
+document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.dataset.mpz && t.tagName === 'INPUT' && t.type !== 'checkbox' && pzSetCampo(t)) pzRes(); });
 document.addEventListener('change', e => {
   const t = e.target, id = t && t.id;
+  if (t && t.dataset && t.dataset.mpz && (t.tagName === 'SELECT' || t.type === 'checkbox')) { if (pzSetCampo(t)) { if (t.dataset.mpz === 'our.offer') pzCorpo(); else pzRes(); } return; }
   if (id === 'mpIndFreq') { icfgSet({ freq: t.value }); MP.indTentou = false; cartao(); }
   else if (id === 'mpIndN') icfgSet({ n: +t.value });
   else if (id === 'mpIndAg') icfgSet({ agenda: t.checked });
