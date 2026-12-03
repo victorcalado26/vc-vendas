@@ -1,12 +1,16 @@
-/* VC Vendas Smart — Mapa de clientes
-   Um pin por cliente da carteira, com cor por situação:
-   - Visitados (check-in ou visita marcada no roteiro), Novos leads (prospecção sem visita),
-     Em andamento (contato, proposta ou negociação sem visita), Fechados e Perdidos.
-   - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.
-   - Tocar no pin abre o cartão com ficha, check-in, rota, WhatsApp e "Ajustar ponto" (salva o ponto exato).
-   - "Perto de mim" mostra onde você está e o cliente em aberto mais perto.                                  */
+/* VC Vendas Smart — Mapa de clientes, ruas e comércios
+   - Mapa detalhado (OpenStreetMap): nome das ruas e dos comércios. Botão de camadas troca para o mapa limpo.
+   - Pins da carteira por cor:  azul = em potencial · laranja = em negociação · verde = fechado ·
+     vermelho com ❄ = perdido (congelado). ✓ no pin = já visitado.
+   - "Comércios da rua": pontos cinza com os comércios cadastrados no OpenStreetMap. Tocar mostra nome, tipo,
+     endereço e telefone; o Prospector acha o CNPJ na base da Receita e estima TPV e potencial.
+   - "Prospector IA": busca empresas ativas da Receita em volta do centro do mapa e coloca pins ★ (sugestões)
+     com TPV estimado, contato, sócios, dor, oferta e mensagem. "Adicionar à carteira" leva tudo para o sistema.
+   - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
-   street, mapsUrl, waUrl, M, fmtDate, getPos, patchLead, nrm, initials */
+   street, waUrl, M, fmtDate, getPos, patchLead, nrm, initials, store, newId, tcase, cnpjMask, cepMask, fmtTel, ppAddr,
+   ppBairro, ppPorte, ppDig, PORTE, GN, VCS, SAMPLE, pxItem, pxEmp, pxCnaes, pxNorm, pxTel, pxCel, pxWa, pxMeses, pxSegDe,
+   pxLearnTxt, pxPromptFull, pxSaveCache, pxErr, PX, PX_SEG, agOfferTxt, AG_REGRAS, userName */
 (function () {
 'use strict';
 
@@ -14,25 +18,40 @@ const CENTRO = { lat: -7.2196, lng: -35.8817 };
 const LEAF = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 const CLU = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/';
 const CATS = [
-  ['vis', 'Visitados', '#17803D'],
-  ['novo', 'Novos leads', '#C8102E'],
-  ['and', 'Em andamento', '#E07800'],
-  ['fech', 'Fechados', '#2563C9'],
-  ['perd', 'Perdidos', '#8A7F83']
+  ['pot', 'Em potencial', '#2563C9'],
+  ['neg', 'Em negociação', '#E07800'],
+  ['fech', 'Fechados', '#17803D'],
+  ['perd', '❄ Perdidos', '#C8102E'],
+  ['sug', '★ Sugestões IA', '#2563C9']
 ];
 const COR = Object.fromEntries(CATS.map(c => [c[0], c[2]]));
-const NOME = Object.fromEntries(CATS.map(c => [c[0], c[1]]));
-const UM = { vis: 'Visitado', novo: 'Novo lead', and: 'Em andamento', fech: 'Fechado', perd: 'Perdido' };
-const PERIODOS = [['tudo', 'Visitas: todas'], ['hoje', 'Visitas: hoje'], ['7', 'Visitas: 7 dias'], ['30', 'Visitas: 30 dias']];
+const UM = { pot: 'Em potencial', neg: 'Em negociação', fech: 'Cliente fechado', perd: 'Perdido · congelado ❄', sug: 'Sugestão do Prospector IA' };
+const PERIODOS = [['tudo', 'Todos os clientes'], ['hoje', 'Visitados hoje'], ['7', 'Visitados em 7 dias'], ['30', 'Visitados em 30 dias'], ['nao', 'Ainda não visitados']];
 const PB = { s: -8.4, n: -6.0, w: -38.9, e: -34.7 };
+const GELO = '❄︎';
+const BASES = {
+  ruas: ['Ruas e comércios', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }],
+  limpo: ['Mapa simples (Esri)', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }]
+};
+const SVG = (d, s) => `<svg width="${s || 22}" height="${s || 22}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC_LOJA = '<path d="M4 9.5 5.5 4h13L20 9.5M4 9.5h16M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12v8h13v-8M10 20v-5h4v5"/>';
+const IC_CAM = '<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5"/>';
+const IC_EST = '<path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/>';
 
 const MP = {
-  map: null, cl: null, me: null, fix: null, built: false, lib: null, fitted: false,
-  on: { vis: true, novo: true, and: true, fech: true, perd: false }, per: 'tudo', seg: '',
-  sel: null, pts: new Map(), sem: [], semOpen: false, tRef: 0, geo: { busy: false, feitos: 0, total: 0 }
+  map: null, cl: null, me: null, fix: null, built: false, lib: null, fitted: false, tiles: null,
+  base: 'ruas',
+  on: { pot: true, neg: true, fech: true, perd: true, sug: true }, per: 'tudo', seg: '',
+  sel: null, pts: new Map(), sem: [], semOpen: false, tRef: 0, geo: { busy: false },
+  sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null },
+  com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: ''
 };
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const dig = s => String(s || '').replace(/\D/g, '');
+try { MP.base = localStorage.getItem('vc-mapa-base') === 'limpo' ? 'limpo' : 'ruas'; } catch (e) {}
 
 /* ---------- cache de endereços já localizados (fica no aparelho) ---------- */
 const GKEY = 'vc-geo-cache-v1';
@@ -43,6 +62,18 @@ const cidadeDe = l => (l.cidade || '').trim() || 'Campina Grande';
 const kAddr = l => { const s = street(l); return s ? 'a:' + nrm([s, l.bairro, cidadeDe(l)].filter(Boolean).join(', ')) : ''; };
 const kBairro = l => (l.bairro || '').trim() ? 'b:' + nrm(l.bairro) + '|' + nrm(cidadeDe(l)) : '';
 const naPB = p => p && p.lat >= PB.s && p.lat <= PB.n && p.lng >= PB.w && p.lng <= PB.e;
+
+/* ---------- sugestões do Prospector (ficam no aparelho) ---------- */
+const SKEY = 'vc-mapa-sug-v1';
+try {
+  const o = JSON.parse(localStorage.getItem(SKEY) || '{}') || {};
+  (o.list || []).forEach(s => { if (s && s.d && s.j) MP.sug.set(s.d, s); });
+  MP.desc = new Set(o.desc || []);
+} catch (e) {}
+function saveSug() {
+  try { localStorage.setItem(SKEY, JSON.stringify({ list: [...MP.sug.values()].slice(-150), desc: [...MP.desc].slice(-600) })); } catch (e) {}
+}
+const naCarteira = d => (state.leads || []).find(l => dig(l.cnpj) === d);
 
 /* ---------- situação de cada cliente ---------- */
 function visita(l) {
@@ -56,14 +87,14 @@ function visita(l) {
   });
   return { last, pos, n };
 }
-function catDe(l, vi) {
+function catDe(l) {
   if (l.etapa === 'fechado') return 'fech';
   if (l.etapa === 'perdido') return 'perd';
-  if (vi.last) return 'vis';
-  return l.etapa === 'prospeccao' ? 'novo' : 'and';
+  return !l.etapa || l.etapa === 'prospeccao' ? 'pot' : 'neg';
 }
 function noPeriodo(vi) {
   if (MP.per === 'tudo') return true;
+  if (MP.per === 'nao') return !vi.last;
   if (!vi.last) return false;
   const t = today();
   if (MP.per === 'hoje') return vi.last === t;
@@ -83,9 +114,9 @@ function centros() {
   for (const k in GC) if (k.startsWith('b:') && GC[k].lat != null && !R[k]) R[k] = { lat: GC[k].lat, lng: GC[k].lng };
   return R;
 }
-function espalha(p, id) {          // separa pins do mesmo bairro (~150 m) sempre do mesmo jeito
+function espalha(p, id, f) {          // separa pins do mesmo lugar sempre do mesmo jeito
   let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0;
-  const a = (h & 1023) / 1023 * Math.PI * 2, r = 0.0006 + ((h >>> 10) & 255) / 255 * 0.0011;
+  const a = (h & 1023) / 1023 * Math.PI * 2, r = (0.0006 + ((h >>> 10) & 255) / 255 * 0.0011) * (f || 1);
   return { lat: p.lat + Math.sin(a) * r, lng: p.lng + Math.cos(a) * r };
 }
 function pontoDe(l, vi, C) {
@@ -121,36 +152,66 @@ function estilos() {
   if ($m('mpCss')) return;
   const s = document.createElement('style'); s.id = 'mpCss';
   s.textContent = `
-.mpwrap{position:relative;isolation:isolate;height:calc(100dvh - 292px - env(safe-area-inset-bottom,0px));min-height:380px;border-radius:24px;overflow:hidden;background:var(--surface)}
+.mpwrap{position:relative;isolation:isolate;height:calc(100dvh - 292px - env(safe-area-inset-bottom,0px));min-height:430px;border-radius:24px;overflow:hidden;background:var(--surface)}
 #mpMap{position:absolute;inset:0;background:#EEF0F2;font-family:var(--f)}
 .mpbar{display:flex;gap:8px;flex-wrap:wrap}
 .mpsel{flex:1 1 140px;min-width:0;border:0;border-radius:14px;background:var(--surface);padding:9px 12px;font-size:14px;font-weight:600;color:var(--ink2)}
-.mpchip i{width:10px;height:10px;border-radius:50%;background:var(--c);display:inline-block}
+.mpchip i{width:10px;height:10px;border-radius:50%;background:var(--c);display:inline-block;box-sizing:border-box}
+.mpchip.sug i{background:#fff;border:2.5px solid var(--c)}
 .mpchip[aria-pressed="false"]{opacity:.55}
 .mpchip[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .mpfab{position:absolute;right:12px;top:12px;z-index:1001;display:flex;flex-direction:column;gap:8px}
 .mpfab button{width:44px;height:44px;border-radius:14px;border:0;background:var(--bg);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 14px rgba(28,21,23,.18)}
 .mpfab button.on{background:#2563C9;color:#fff}
-.mpmsg{position:absolute;left:12px;top:12px;right:68px;z-index:1001;background:rgba(255,255,255,.94);border-radius:14px;padding:8px 12px;font-size:12.5px;color:var(--ink2);box-shadow:0 4px 14px rgba(28,21,23,.12);width:max-content;max-width:calc(100% - 80px)}
+.mpfab button.px{background:#2563C9;color:#fff}
+.mpfab button.px.on{background:var(--ink)}
+.mpmsg{position:absolute;left:12px;top:12px;right:68px;z-index:1001;background:rgba(255,255,255,.95);border-radius:14px;padding:8px 12px;font-size:12.5px;color:#3A3034;box-shadow:0 4px 14px rgba(28,21,23,.12);width:max-content;max-width:calc(100% - 80px)}
 .mpcard{position:absolute;left:10px;right:10px;bottom:10px;z-index:1001;background:var(--bg);border-radius:20px;padding:14px 14px 12px;box-shadow:0 10px 30px rgba(28,21,23,.25);display:flex;flex-direction:column;gap:6px;max-height:calc(100% - 20px);overflow:auto}
 .mph{display:flex;align-items:flex-start;gap:10px}
 .mph .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .mph b{font-size:16px;font-family:var(--fd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mph .main span{font-size:12.5px;font-weight:700;color:var(--c)}
-.mpdot{flex:0 0 12px;height:12px;border-radius:50%;background:var(--c);margin-top:5px}
+.mpdot{flex:0 0 12px;height:12px;border-radius:50%;background:var(--c);margin-top:5px;box-sizing:border-box}
+.mpdot.sug{background:#fff;border:3px solid var(--c)}
 .mpx{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:0;background:var(--surface);color:var(--ink2);display:grid;place-items:center;cursor:pointer}
 .mpsub{font-size:13px;color:var(--muted)}
+.mpsub b{color:var(--ink2)}
+.mptpv{display:flex;gap:8px;flex-wrap:wrap}
+.mptpv div{flex:1 1 120px;background:var(--surface);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;gap:1px}
+.mptpv small{font-size:11.5px;color:var(--muted);font-weight:600}
+.mptpv strong{font-size:15px;font-family:var(--fd);color:var(--ink)}
 .mpwarn{font-size:12.5px;color:var(--warn);background:var(--warn-soft);border-radius:12px;padding:7px 10px}
+.mpmsgtxt{white-space:pre-wrap;background:var(--surface);border-radius:12px;padding:9px 11px;font-size:13.5px}
 .mpacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.mpform{display:flex;flex-direction:column;gap:8px}
+.mpform select,.mpform input[type=text]{border:0;border-radius:12px;background:var(--surface);padding:10px 12px;font-size:14px;color:var(--ink);width:100%;box-sizing:border-box}
+.mpform label.k{display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--ink2)}
+.mpopt{display:flex;flex-direction:column;gap:6px}
+.mpopt button{text-align:left;border:0;border-radius:14px;background:var(--surface);padding:9px 11px;cursor:pointer;color:var(--ink);display:flex;flex-direction:column;gap:1px;font:inherit}
+.mpopt button span{font-size:12px;color:var(--muted)}
 .mpicon{background:none;border:0}
-.mpin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);border:2px solid #fff;box-shadow:0 3px 8px rgba(28,21,23,.35);display:grid;place-items:center;box-sizing:border-box}
+.mpin{position:relative;width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);border:2px solid #fff;box-shadow:0 3px 8px rgba(28,21,23,.35);display:grid;place-items:center;box-sizing:border-box}
 .mpin b{transform:rotate(45deg);color:#fff;font:700 10px/1 var(--f);letter-spacing:-.02em}
-.mpin.ap{border-style:dashed;opacity:.8}
+.mpin em{position:absolute;top:-6px;right:-6px;width:15px;height:15px;border-radius:50%;background:#fff;color:#17803D;font:800 10px/15px var(--f);text-align:center;font-style:normal;transform:rotate(45deg);box-shadow:0 1px 4px rgba(28,21,23,.35)}
+.mpin.ap{border-style:dashed;opacity:.85}
+.mpin.gelo b{font-size:15px;font-weight:400}
+.mpin.sug{background:#fff;border:2.5px solid var(--c)}
+.mpin.sug b{color:var(--c);font-size:9.5px}
+.mpin.sug.alto{background:var(--c)}
+.mpin.sug.alto b{color:#fff}
 .mpin.sel{width:40px;height:40px;border-width:3px;box-shadow:0 0 0 4px rgba(255,255,255,.7),0 6px 14px rgba(28,21,23,.4)}
 .mpin.sel b{font-size:12px}
 .mpin.fix{--c:#1C1517;width:42px;height:42px;border-width:3px}
 .mclu{width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font:700 13px/1 var(--f);border:3px solid #fff;box-shadow:0 4px 12px rgba(28,21,23,.35);box-sizing:border-box}
 .mpme{width:18px;height:18px;border-radius:50%;background:#2563C9;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,201,.25);box-sizing:border-box}
+.mpcom{position:relative;width:14px;height:14px}
+.mpcom i{position:absolute;inset:0;border-radius:50%;background:#fff;border:3px solid #5F6B7A;box-sizing:border-box;box-shadow:0 1px 4px rgba(28,21,23,.3)}
+.mpcom.cart i{border-color:var(--c);background:var(--c)}
+.mpcom.sel i{inset:-4px;border-width:4px;border-color:#1C1517}
+.mpcom span{display:none;position:absolute;left:17px;top:-2px;white-space:nowrap;font:600 11px/1.3 var(--f);color:#1C1517;background:rgba(255,255,255,.92);padding:1px 6px;border-radius:7px;pointer-events:none}
+.mplbl .mpcom span{display:block}
+.mpcross{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px dashed #2563C9;background:rgba(37,99,201,.08);z-index:1000;pointer-events:none}
+.mpcross:after{content:'';position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#2563C9}
 .mpsem .row .t{font-weight:600}
 .mpsem .btn{flex:0 0 auto}
 .leaflet-container a.btn{color:inherit}
@@ -168,13 +229,17 @@ function montar() {
     <div class="vh" style="justify-content:flex-start"><button type="button" class="iconbtn2" data-go="home" aria-label="Voltar ao Início">${ic('left', 22)}</button><h1>Mapa</h1><span class="small muted" id="mpCount" style="margin-left:auto"></span></div>
     <div class="chips" id="mpCats" role="group" aria-label="Mostrar no mapa"></div>
     <div class="mpbar">
-      <select class="mpsel" id="mpPer" aria-label="Período das visitas">${PERIODOS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <select class="mpsel" id="mpPer" aria-label="Visitas">${PERIODOS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
       <select class="mpsel" id="mpSeg" aria-label="Segmento"></select>
     </div>
     <div class="mpwrap" id="mpWrap">
       <div id="mpMap" role="region" aria-label="Mapa dos clientes"></div>
+      <div class="mpcross" id="mpCross" hidden></div>
       <div class="mpmsg" id="mpMsg" hidden></div>
       <div class="mpfab">
+        <button type="button" class="px" id="mpPx" aria-label="Prospector IA: buscar clientes nesta área" title="Prospector IA">${SVG(IC_EST, 22)}</button>
+        <button type="button" id="mpCom" aria-label="Comércios da rua" title="Comércios da rua">${SVG(IC_LOJA, 22)}</button>
+        <button type="button" id="mpBase" aria-label="Trocar o tipo de mapa" title="Tipo de mapa">${SVG(IC_CAM, 21)}</button>
         <button type="button" id="mpMe" aria-label="Perto de mim" title="Perto de mim">${ic('target', 22)}</button>
         <button type="button" id="mpAll" aria-label="Ver todos os pins" title="Ver todos">${ic('users', 21)}</button>
       </div>
@@ -185,9 +250,33 @@ function montar() {
   $m('mpSeg').addEventListener('change', e => { MP.seg = e.target.value; desenhar(); });
   $m('mpMe').addEventListener('click', pertoDeMim);
   $m('mpAll').addEventListener('click', () => verTodos(true));
+  $m('mpBase').addEventListener('click', trocarBase);
+  $m('mpCom').addEventListener('click', comToggle);
+  $m('mpPx').addEventListener('click', () => { if (MP.px.busy) { toast('O Prospector ainda está trabalhando nesta área'); return; } MP.pxOpen = !MP.pxOpen; if (MP.pxOpen) { fimAjuste(); MP.sel = null; } desenhar(); });
 }
 
 function msg(t) { const e = $m('mpMsg'); if (!e) return; e.hidden = !t; e.textContent = t || ''; }
+
+function camada() {
+  const L = window.L, b = BASES[MP.base];
+  if (MP.tiles) MP.map.removeLayer(MP.tiles);
+  MP.tiles = L.tileLayer(b[1], { detectRetina: false, ...b[2] }).addTo(MP.map);
+  MP.tiles.bringToBack();
+  let falhas = 0;                 // se o mapa escolhido não carregar, volta sozinho para o de ruas
+  MP.tiles.on('tileerror', () => { if (++falhas === 6 && MP.base !== 'ruas') { MP.base = 'ruas'; try { localStorage.setItem('vc-mapa-base', 'ruas'); } catch (e) {} camada(); toast('O outro mapa não carregou. Voltei para o de ruas.'); } });
+  rotulos();
+}
+function trocarBase() {
+  if (!MP.map) return;
+  MP.base = MP.base === 'ruas' ? 'limpo' : 'ruas';
+  try { localStorage.setItem('vc-mapa-base', MP.base); } catch (e) {}
+  camada(); toast(BASES[MP.base][0]);
+}
+function rotulos() {            // nome dos comércios em cima dos pontos (o mapa de ruas já escreve os nomes a partir do zoom 18)
+  const w = $m('mpWrap'); if (!w || !MP.map) return;
+  const z = MP.map.getZoom();
+  w.classList.toggle('mplbl', MP.base === 'limpo' ? z >= 17 : z === 17);
+}
 
 async function iniciarMapa() {
   if (MP.map) return true;
@@ -195,39 +284,54 @@ async function iniciarMapa() {
   try { await lib(); } catch (e) { msg('Não consegui carregar o mapa. Confira a internet e abra de novo.'); return false; }
   const L = window.L;
   if (!$m('mpMap') || MP.map) return !!MP.map;
-  MP.map = L.map('mpMap', { zoomControl: false, attributionControl: true }).setView([CENTRO.lat, CENTRO.lng], 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    subdomains: 'abcd', maxZoom: 20, detectRetina: false,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
-  }).addTo(MP.map);
+  MP.map = L.map('mpMap', { zoomControl: false, attributionControl: true, maxZoom: 20 }).setView([CENTRO.lat, CENTRO.lng], 13);
+  camada();
   L.control.zoom({ position: 'bottomleft' }).addTo(MP.map);
   MP.map.attributionControl.setPrefix(false);
   MP.cl = L.markerClusterGroup ? L.markerClusterGroup({
-    showCoverageOnHover: false, maxClusterRadius: 42, disableClusteringAtZoom: 17, spiderfyOnMaxZoom: true,
+    showCoverageOnHover: false, maxClusterRadius: 42, disableClusteringAtZoom: 16, spiderfyOnMaxZoom: true,
     iconCreateFunction: c => L.divIcon({ html: `<div class="mclu">${c.getChildCount()}</div>`, className: 'mpicon', iconSize: [40, 40] })
   }) : L.layerGroup();
   MP.cl.addTo(MP.map);
+  MP.com.layer = L.layerGroup().addTo(MP.map);
   MP.map.on('click', e => {
     if (MP.fix) { MP.fix.m.setLatLng(e.latlng); return; }
-    if (MP.sel) { MP.sel = null; cartao(); desenhar(); }
+    if (MP.pxOpen) return;
+    if (MP.sel) { MP.sel = null; MP.com.pick = null; desenhar(); }
   });
+  MP.map.on('zoomend', rotulos);
+  MP.map.on('moveend', () => { if (MP.com.on) { clearTimeout(MP.com.t); MP.com.t = setTimeout(comBuscar, 700); } });
   msg('');
   return true;
 }
 
-function pinIcon(cat, txt, ap, sel) {
-  const s = sel ? 40 : 30, a = sel ? [20, 48] : [15, 36];
+function pinIcon(cat, txt, o) {
+  o = o || {};
+  const s = o.sel ? 40 : 30, a = o.sel ? [20, 48] : [15, 36];
+  const cls = ['mpin', o.ap && 'ap', o.sel && 'sel', cat === 'sug' && 'sug', o.alto && 'alto', cat === 'perd' && 'gelo'].filter(Boolean).join(' ');
   return window.L.divIcon({
-    html: `<div class="mpin${ap ? ' ap' : ''}${sel ? ' sel' : ''}" style="--c:${COR[cat]}"><b>${esc(txt)}</b></div>`,
+    html: `<div class="${cls}" style="--c:${COR[cat]}"><b>${esc(txt)}</b>${o.vis ? '<em>✓</em>' : ''}</div>`,
     className: 'mpicon', iconSize: [s, s], iconAnchor: a
   });
 }
+
+/* ---------- TPV estimado ---------- */
+function tpvNum(s) {
+  if (typeof s === 'number') return s;
+  const t = String(s || '').toLowerCase().replace(/r\$\s*/g, '');
+  const m = t.match(/(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)/); if (!m) return 0;
+  let n = +m[1].replace(/\./g, '').replace(',', '.');
+  if (/mil|k\b/.test(t) && n < 1000) n *= 1000;
+  if (/milh|mi\b/.test(t) && n < 1000) n *= 1e6;
+  return Math.round(n);
+}
+const tpvCurto = n => !n ? '★' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '').replace('.', ',') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'k' : '★';
 
 /* filtros, contagens e pins */
 function lista() {
   const C = centros(), R = [], sem = [];
   (state.leads || []).forEach(l => {
-    const vi = visita(l), cat = catDe(l, vi), p = pontoDe(l, vi, C);
+    const vi = visita(l), cat = catDe(l), p = pontoDe(l, vi, C);
     const x = { l, vi, cat, p };
     if (p) R.push(x); else sem.push(x);
   });
@@ -236,41 +340,64 @@ function lista() {
 function passa(x) {
   if (!MP.on[x.cat]) return false;
   if (MP.seg && x.l.segmento !== MP.seg) return false;
-  if (x.cat === 'vis' && !noPeriodo(x.vi)) return false;
+  if (!noPeriodo(x.vi)) return false;
   return true;
+}
+function sugs() {             // sugestões que ainda não viraram cliente
+  const cart = new Set((state.leads || []).map(l => dig(l.cnpj)).filter(d => d.length === 14));
+  let mud = false;
+  MP.sug.forEach((x, d) => { if (cart.has(d) || MP.desc.has(d)) { MP.sug.delete(d); mud = true; } });
+  if (mud) saveSug();
+  return [...MP.sug.values()].filter(x => !MP.seg || !x.seg || x.seg === MP.seg);
 }
 
 function desenhar() {
   if (!MP.built) return;
-  const { R, sem } = lista(), todos = [...R, ...sem];
-  const cnt = k => todos.filter(x => x.cat === k && (!MP.seg || x.l.segmento === MP.seg) && (k !== 'vis' || noPeriodo(x.vi))).length;
-  $m('mpCats').innerHTML = CATS.map(([k, n, c]) => `<button type="button" class="chip mpchip" data-mpcat="${k}" aria-pressed="${!!MP.on[k]}" style="--c:${c}"><i></i>${n} <span class="n">${cnt(k)}</span></button>`).join('');
-  const segs = [...new Set((state.leads || []).map(l => l.segmento).filter(Boolean))].map(k => [k, segName(k) || k]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  const { R, sem } = lista(), todos = [...R, ...sem], S = sugs();
+  const cnt = k => k === 'sug' ? S.length : todos.filter(x => x.cat === k && (!MP.seg || x.l.segmento === MP.seg) && noPeriodo(x.vi)).length;
+  $m('mpCats').innerHTML = CATS.map(([k, n, c]) => `<button type="button" class="chip mpchip${k === 'sug' ? ' sug' : ''}" data-mpcat="${k}" aria-pressed="${!!MP.on[k]}" style="--c:${c}"><i></i>${n} <span class="n">${cnt(k)}</span></button>`).join('');
+  const segs = [...new Set((state.leads || []).map(l => l.segmento).concat(S.map(x => x.seg)).filter(Boolean))].map(k => [k, segName(k) || k]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   if (MP.seg && !segs.some(s => s[0] === MP.seg)) MP.seg = '';
   $m('mpSeg').innerHTML = `<option value="">Todos os segmentos</option>` + segs.map(([k, n]) => `<option value="${esc(k)}" ${k === MP.seg ? 'selected' : ''}>${esc(n)}</option>`).join('');
   $m('mpPer').value = MP.per;
+  const cross = $m('mpCross'); if (cross) cross.hidden = !MP.pxOpen;
+  const bp = $m('mpPx'); if (bp) bp.classList.toggle('on', MP.pxOpen || MP.px.busy);
+  const bc = $m('mpCom'); if (bc) bc.classList.toggle('on', MP.com.on);
 
-  const V = R.filter(x => passa(x) && !(MP.fix && MP.fix.id === x.l.id)), S = sem.filter(passa);
-  MP.sem = S;
-  $m('mpCount').textContent = `${V.length} no mapa${S.length ? ` · ${S.length} sem ponto` : ''}`;
+  const V = R.filter(x => passa(x) && !(MP.fix && MP.fix.id === x.l.id)), SS = sem.filter(passa);
+  const SV = MP.on.sug ? S.filter(x => x.p) : [];
+  MP.sem = SS;
+  const loc = S.filter(x => !x.p && x.geo !== 'miss').length;
+  $m('mpCount').textContent = `${V.length + SV.length} no mapa${SS.length ? ` · ${SS.length} sem ponto` : ''}${loc ? ` · ${loc} localizando` : ''}`;
   semLocal();
   if (!MP.map) return;
 
   const L = window.L;
   MP.cl.clearLayers(); MP.pts = new Map();
-  if (MP.sel && !V.some(x => x.l.id === MP.sel) && !(MP.fix && MP.fix.id === MP.sel)) { MP.sel = null; }
+  if (MP.sel && !String(MP.sel).startsWith('c:') && !V.some(x => x.l.id === MP.sel) && !SV.some(x => 's:' + x.d === MP.sel) && !(MP.fix && MP.fix.id === MP.sel)) MP.sel = null;
   const mk = V.map(x => {
-    const ap = x.p.q === 'endereco' || x.p.q === 'bairro';
+    const ap = x.p.q === 'endereco' || x.p.q === 'bairro', sel = MP.sel === x.l.id;
     const m = L.marker([x.p.lat, x.p.lng], {
-      icon: pinIcon(x.cat, initials(x.l.nome), ap, MP.sel === x.l.id), title: x.l.nome, keyboard: true,
-      zIndexOffset: MP.sel === x.l.id ? 1000 : 0, riseOnHover: true
+      icon: pinIcon(x.cat, x.cat === 'perd' ? GELO : initials(x.l.nome), { ap, sel, vis: !!x.vi.last && x.cat !== 'perd' }), title: x.l.nome, keyboard: true,
+      zIndexOffset: sel ? 1000 : 0, riseOnHover: true
     });
     m.on('click', () => selecionar(x.l.id));
     MP.pts.set(x.l.id, { m, x });
     return m;
   });
+  SV.forEach(s => {
+    const id = 's:' + s.d, sel = MP.sel === id, n = s.ia && s.ia.tpvMin;
+    const m = L.marker([s.p.lat, s.p.lng], {
+      icon: pinIcon('sug', tpvCurto(n), { sel, ap: s.p.q === 'rua', alto: s.ia && s.ia.nivel === 'alto' }), title: nomeJ(s.j), keyboard: true,
+      zIndexOffset: sel ? 1000 : 200, riseOnHover: true
+    });
+    m.on('click', () => selecionar(id));
+    MP.pts.set(id, { m, x: { s, p: s.p, sug: true } });
+    mk.push(m);
+  });
   if (MP.cl.addLayers) MP.cl.addLayers(mk); else mk.forEach(m => MP.cl.addLayer(m));
   if (!MP.fitted) { MP.fitted = true; verTodos(false); }
+  comDesenhar();
   cartao();
 }
 
@@ -282,39 +409,45 @@ function verTodos(anim) {
   MP.map.fitBounds(window.L.latLngBounds(P), { padding: [36, 36], maxZoom: 16, animate: anim });
 }
 
+function centrar(p) {
+  if (!p || !MP.map) return;
+  const z = Math.max(MP.map.getZoom(), 17), pt = MP.map.project([p.lat, p.lng], z);
+  MP.map.setView(MP.map.unproject(pt.add([0, 110]), z), z, { animate: true });   // pin acima do cartão
+}
 function selecionar(id) {
   if (MP.fix) return;
+  MP.pxOpen = false; MP.com.pick = null;
   MP.sel = id; desenhar();
   const v = MP.pts.get(id);
-  if (v && MP.map) {
-    const z = Math.max(MP.map.getZoom(), 16), pt = MP.map.project([v.x.p.lat, v.x.p.lng], z);
-    MP.map.setView(MP.map.unproject(pt.add([0, 90]), z), z, { animate: true });   // pin acima do cartão
-  }
+  if (v) centrar(v.x.p);
 }
 
-/* ---------- cartão do pin ---------- */
+/* ---------- cartões ---------- */
 const rota = p => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(p.lat + ',' + p.lng);
+const nomeJ = j => tcase(j.nome_fantasia || j.razao_social || '');
 function cartao() {
   const el = $m('mpCard'); if (!el) return;
+  const show = h => { el.hidden = false; el.innerHTML = h; };
   if (MP.fix) {
     const l = find(MP.fix.id);
-    el.hidden = false;
-    el.innerHTML = `<div class="mph" style="--c:var(--ink)"><span class="mpdot"></span><div class="main"><b>Ajustar ponto${l ? ': ' + esc(l.nome) : ''}</b><span>Arraste o pin ou toque no mapa no lugar certo</span></div><button type="button" class="mpx" data-mpfixno aria-label="Cancelar">${ic('x', 18)}</button></div>
+    return show(`<div class="mph" style="--c:var(--ink)"><span class="mpdot"></span><div class="main"><b>Ajustar ponto${l ? ': ' + esc(l.nome) : ''}</b><span>Arraste o pin ou toque no mapa no lugar certo</span></div><button type="button" class="mpx" data-mpfixno aria-label="Cancelar">${ic('x', 18)}</button></div>
       <div class="mpsub">Esse ponto fica salvo no cadastro e passa a valer para o mapa, as rotas e o Roteirista.</div>
-      <div class="mpacts"><button type="button" class="btn sm primary" data-mpfixok>${ic('done', 16)}Salvar ponto</button><button type="button" class="btn sm" data-mpfixgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpfixno>Cancelar</button></div>`;
-    return;
+      <div class="mpacts"><button type="button" class="btn sm primary" data-mpfixok>${ic('done', 16)}Salvar ponto</button><button type="button" class="btn sm" data-mpfixgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpfixno>Cancelar</button></div>`);
   }
+  if (MP.pxOpen) return show(cartaoPx());
+  if (MP.sel && String(MP.sel).startsWith('c:')) { const c = MP.com.items.get(MP.sel.slice(2)); if (c) return show(cartaoCom(c)); MP.sel = null; }
   const v = MP.sel && MP.pts.get(MP.sel);
   if (!v) { el.hidden = true; el.innerHTML = ''; return; }
+  if (v.x.sug) return show(cartaoSug(v.x.s));
   const { l, vi, cat, p } = v.x, wa = waUrl(l);
   const sub = [segName(l.segmento), l.bairro, l.tpv ? M(l.tpv) + '/mês' : ''].filter(Boolean).map(esc).join(' · ');
-  const vis = vi.last ? `Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
+  const vis = vi.last ? `✓ Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
   const prox = l.proxData && isOpen(l) ? ` · Próximo contato: ${fmtDate(l.proxData)}${l.proxHora ? ' ' + esc(l.proxHora) : ''}` : '';
   const ap = p.q === 'endereco' ? 'pelo endereço' : p.q === 'bairro' ? 'pelo centro do bairro' : '';
-  el.hidden = false;
-  el.innerHTML = `<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
+  show(`<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
     ${sub ? `<div class="mpsub">${sub}</div>` : ''}
     <div class="mpsub">${vis}${prox}</div>
+    ${cat === 'perd' && l.motivoPerda ? `<div class="mpsub">Motivo da perda: <b>${esc(l.motivoPerda)}</b></div>` : ''}
     ${p.q === 'visita' ? `<div class="mpsub">Ponto do GPS do check-in.</div>` : ''}
     ${ap ? `<div class="mpwarn">Ponto aproximado (${ap}). Toque em Ajustar ponto quando estiver no cliente.</div>` : ''}
     <div class="mpacts">
@@ -323,10 +456,64 @@ function cartao() {
       <a class="btn sm" href="${rota(p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>
       ${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>` : ''}
       <button type="button" class="btn sm" data-mpfix="${esc(l.id)}">${ic('edit', 16)}Ajustar ponto</button>
-    </div>`;
+    </div>`);
 }
 
-/* clientes sem nenhum ponto */
+/* painel do Prospector IA */
+function segOpcoes(sel) {
+  const ks = Object.keys(typeof PX_SEG === 'object' ? PX_SEG : {}).map(k => [k, segName(k) || tcase(k)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  return `<option value="geral">Comércio em geral (todos os segmentos)</option>` + ks.map(([k, n]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+function cartaoPx() {
+  const n = MP.sug.size;
+  return `<div class="mph" style="--c:#2563C9"><span class="mpdot sug"></span><div class="main"><b>Prospector IA nesta área</b><span>Busca em volta do círculo azul, no centro do mapa</span></div><button type="button" class="mpx" data-mppxno aria-label="Fechar">${ic('x', 18)}</button></div>
+    <div class="mpsub">Mova o mapa até a rua ou o bairro. O Prospector pega as empresas ativas da Receita mais perto dali, coloca os pins ★ e estima TPV, potencial, contato e a mensagem.</div>
+    <div class="mpform">
+      <select id="mpPxSeg" aria-label="Segmento">${segOpcoes(MP.px.seg || MP.seg)}</select>
+      <input type="text" id="mpPxTermo" placeholder="ou escreva: oficina, ótica, açaí…" value="${esc(MP.px.termo || '')}" autocomplete="off">
+      <label class="k"><input type="checkbox" id="mpPxTel" ${MP.px.tel !== false ? 'checked' : ''}>Só com telefone</label>
+      <label class="k"><input type="checkbox" id="mpPxNovas" ${MP.px.novas ? 'checked' : ''}>Abertas nos últimos 12 meses</label>
+    </div>
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mppxgo>${SVG(IC_EST, 16)}Buscar nesta área</button><button type="button" class="btn sm" data-mppxno>Cancelar</button>
+    ${n ? `<button type="button" class="btn sm" data-mpclr>Limpar ${n} sugest${n > 1 ? 'ões' : 'ão'}</button>` : ''}</div>`;
+}
+
+/* cartão da sugestão ★ */
+function cartaoSug(x) {
+  const j = x.j, a = x.ia, busy = MP.px.ia[x.d], m = pxMeses(j.data_inicio_atividade), pk = ppPorte(j);
+  const tels = [x.web && x.web.whats, x.web && x.web.tel, j.ddd_telefone_1, j.ddd_telefone_2].map(pxTel).filter((t, i, A) => t && A.indexOf(t) === i);
+  const cel = tels.map(pxCel).find(Boolean) || '';
+  const soc = (j.qsa || []).map(s => tcase(s.nome_socio || '')).filter(Boolean);
+  const of = a && a.oferta && GN && GN.offers ? GN.offers.find(o => o.id === a.oferta) : null;
+  const nivel = a ? ({ alto: 'potencial alto', medio: 'potencial médio', baixo: 'potencial baixo' }[a.nivel] || 'potencial') + ' · ' + a.potencial + '/100' : (MP.px.rank ? 'analisando…' : 'sem análise ainda');
+  let h = `<div class="mph" style="--c:${COR.sug}"><span class="mpdot sug"></span><div class="main"><b>${esc(nomeJ(j))}</b><span>★ Sugestão do Prospector · ${esc(nivel)}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>`;
+  h += `<div class="mptpv"><div><small>TPV estimado</small><strong>${a && a.tpv ? esc(a.tpv) : busy || MP.px.rank ? '…' : '—'}</strong></div><div><small>Porte (Receita)</small><strong>${esc(j.opcao_pelo_mei ? 'MEI' : pk && PORTE[pk] ? PORTE[pk][0] : 'Não informado')}</strong></div></div>`;
+  if (j.cnae_fiscal_descricao) h += `<div class="mpsub"><b>${esc(j.cnae_fiscal_descricao)}</b>${m != null ? ` · aberta há ${m >= 24 ? Math.floor(m / 12) + ' anos' : m <= 1 ? '1 mês' : m + ' meses'}` : ''}</div>`;
+  if (a && a.sobre) h += `<div class="mpsub">${esc(a.sobre)}${a.horario ? ' · ' + esc(a.horario) : ''}</div>`;
+  h += `<div class="mpsub">${esc(ppAddr(j))}<br>CNPJ ${cnpjMask(x.d)}${j.nome_fantasia && j.razao_social ? ' · ' + esc(tcase(j.razao_social)) : ''}</div>`;
+  if (soc.length) h += `<div class="mpsub">Responsável: <b>${esc(soc.slice(0, 2).join(', '))}</b></div>`;
+  if (tels.length) h += `<div class="mpsub">Contato: ${tels.slice(0, 3).map(t => `<b style="user-select:all">${esc(fmtTel(t))}</b>`).join(' · ')}${x.web && (x.web.whats || x.web.tel) ? '' : ' <span>(da Receita, pode ser do contador)</span>'}</div>`;
+  if (x.soc && x.soc.length) h += `<div class="mpacts">${x.soc.map(s => `<a class="btn sm" href="${esc(s.url)}" target="_blank" rel="noopener">${s.net === 'instagram' ? 'Instagram' : 'Facebook'} @${esc(s.h)}</a>`).join('')}</div>`;
+  if (a && a.porque) h += `<div class="mpsub"><b>Por quê:</b> ${esc(a.porque)}</div>`;
+  if (a && a.dores && a.dores.length) h += `<div class="mpsub"><b>Dor:</b> ${a.dores.slice(0, 2).map(d => esc(d.dor) + (d.sol ? ' → ' + esc(d.sol) : '')).join('; ')}</div>`;
+  if (of) h += `<div class="mpsub"><b>Oferta:</b> ${esc(of.tipo + ' ' + of.name)}${a.ofertaPorque ? ' · ' + esc(a.ofertaPorque) : ''}</div>`;
+  if (a && a.rapport && a.rapport.length) h += `<div class="mpsub"><b>Para criar conexão:</b> ${esc(a.rapport.slice(0, 2).join(' · '))}</div>`;
+  if (a && a.porta) h += `<div class="mpsub"><b>Na porta:</b> “${esc(a.porta)}”</div>`;
+  if (a && a.cuidado) h += `<div class="mpwarn">Cuidado: ${esc(a.cuidado)}</div>`;
+  if (a && a.msg) h += `<div class="mpmsgtxt">${esc(a.msg)}</div>`;
+  if (busy) h += `<div class="thinking"><i></i>Pesquisando Instagram, contato e a história do negócio…</div>`;
+  if (x.p && x.p.q === 'rua') h += `<div class="mpwarn">Ponto aproximado (pela rua). Confira o número na fachada.</div>`;
+  h += `<div class="mpacts"><button type="button" class="btn sm primary" data-mpsadd="${x.d}">${ic('plus', 16)}Adicionar à carteira</button>`;
+  if (!busy) h += `<button type="button" class="btn sm" data-mpsia="${x.d}">${ic('spark', 16)}${a && a.full ? 'Pesquisar de novo' : 'Pesquisa completa'}</button>`;
+  if (a && a.msg) h += `<button type="button" class="btn sm" data-mpscopy="${x.d}">Copiar mensagem</button>`;
+  if (a && a.msg && cel) h += `<a class="btn sm" href="${esc(pxWa(cel, a.msg))}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>`;
+  else if (cel) h += `<a class="btn sm" href="${esc(pxWa(cel))}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>`;
+  if (x.p) h += `<a class="btn sm" href="${rota(x.p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>`;
+  h += `<button type="button" class="btn sm" data-mpsdesc="${x.d}" style="color:var(--muted)">Descartar</button></div>`;
+  return h;
+}
+
+/* ---------- clientes sem nenhum ponto ---------- */
 function semLocal() {
   const el = $m('mpSem'); if (!el) return;
   const S = MP.sem;
@@ -341,7 +528,7 @@ function semLocal() {
 /* ---------- ajustar o ponto do cliente ---------- */
 function ajustar(id) {
   if (!MP.map || !find(id)) return;
-  fimAjuste();
+  fimAjuste(); MP.pxOpen = false;
   const v = MP.pts.get(id), c = v ? [v.x.p.lat, v.x.p.lng] : MP.map.getCenter();
   MP.sel = id;
   if (v) MP.cl.removeLayer(v.m);
@@ -387,25 +574,39 @@ async function pertoDeMim() {
   if (MP.me) MP.me.setLatLng([p.lat, p.lng]);
   else MP.me = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: '<div class="mpme"></div>', className: 'mpicon', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, zIndexOffset: 1500 }).addTo(MP.map);
   MP.sel = null; cartao(); desenhar();
-  MP.map.setView([p.lat, p.lng], 16);
+  MP.map.setView([p.lat, p.lng], 17);
   let best = null, bd = 1e9;
-  MP.pts.forEach(v => { if (!isOpen(v.x.l)) return; const d = hav(p, v.x.p); if (d < bd) { bd = d; best = v; } });
+  MP.pts.forEach(v => { if (v.x.sug || !isOpen(v.x.l)) return; const d = hav(p, v.x.p); if (d < bd) { bd = d; best = v; } });
   if (best) toast(`Mais perto: ${best.x.l.nome}, a ${kmTxt(bd)}`);
 }
 
-/* ---------- localizar endereços (OpenStreetMap, 1 por segundo) ---------- */
+/* ---------- OpenStreetMap: endereços (1 pedido por segundo, para não ser bloqueado) ---------- */
+let nomiT = 0;
+async function nomi(u) {
+  const w = Math.max(0, nomiT + 1100 - Date.now()); nomiT = Date.now() + w; await sleep(w);
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 9000);
+  try { return await fetch(u, { signal: ac.signal }); } finally { clearTimeout(t); }
+}
 async function buscaGeo(q, bairro) {
   const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&accept-language=pt-BR&q=' + encodeURIComponent(q);
   try {
-    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
-    const r = await fetch(u, { signal: ac.signal }); clearTimeout(t);
+    const r = await nomi(u);
     if (!r.ok) return r.status === 429 ? 'pare' : null;
     const j = await r.json(), x = j && j[0]; if (!x) return { miss: 1 };
     const p = { lat: +(+x.lat).toFixed(6), lng: +(+x.lon).toFixed(6) };
     const tipo = x.addresstype || x.type || '';
     const largo = ['city', 'town', 'municipality', 'county', 'state', 'region', 'country', 'state_district'];
     if (!naPB(p) || largo.includes(tipo) || (!bairro && ['suburb', 'neighbourhood', 'quarter', 'city_district'].includes(tipo))) return { miss: 1 };
+    p.t = tipo;
     return p;
+  } catch (e) { return null; }
+}
+async function ondeFica(p) {        // rua, bairro, CEP e cidade do centro do mapa
+  const u = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=pt-BR&lat=${p.lat}&lon=${p.lng}`;
+  try {
+    const r = await nomi(u); if (!r.ok) return null;
+    const a = ((await r.json()) || {}).address || {};
+    return { cep: dig(a.postcode), bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', cidade: a.city || a.town || a.municipality || a.village || '', rua: a.road || '' };
   } catch (e) { return null; }
 }
 async function localizar() {
@@ -423,31 +624,387 @@ async function localizar() {
   if (!fila.length) return;
   fila.sort((a, b) => (a.b === b.b ? 0 : a.b ? -1 : 1));       // bairros primeiro: todo mundo ganha um ponto rápido
   const lote = fila.slice(0, 60);
-  MP.geo = { busy: true, feitos: 0, total: lote.length };
+  MP.geo.busy = true;
+  let feitos = 0;
   for (const it of lote) {
-    if (state.view !== 'mapa') break;
-    msg(`Localizando endereços no mapa: ${MP.geo.feitos + 1} de ${lote.length}`);
+    if (state.view !== 'mapa' || MP.px.busy) break;
+    msg(`Localizando endereços no mapa: ${feitos + 1} de ${lote.length}`);
     const r = await buscaGeo(it.q, it.b);
     if (r === 'pare') break;
     if (r) { GC[it.k] = r.miss ? { miss: 1, t: Date.now() } : r; saveGC(); if (!r.miss) refresh(); }
-    MP.geo.feitos++;
-    await sleep(1100);
+    feitos++;
   }
-  MP.geo.busy = false; msg('');
+  MP.geo.busy = false; if (!MP.px.busy) msg('');
   refresh();
+}
+
+/* ---------- Prospector IA no mapa ---------- */
+function promptRank(L, onde) {
+  const nome = userName(), pn = nome.split(' ')[0];
+  return `Você é o Agente Prospector de ${nome}, vendedor de campo da Getnet (maquininha Get Smart) em Campina Grande (PB).
+Ele está no mapa olhando a região de ${onde} e quer saber em quais destas empresas ativas (base da Receita) vale entrar, e quanto cada uma fatura.
+${JSON.stringify(L.map(pxEmp))}
+
+Tabela Getnet (Receba Já D2) por faixa de TPV mensal:
+${agOfferTxt()}
+${AG_REGRAS}
+
+${pxLearnTxt()}
+
+Para cada empresa:
+- "tpv": faixa estimada do que ela passa por mês em cartão e Pix (TPV), ex.: "R$ 15 a 30 mil". Use porte (MEI fatura no máximo R$ 81 mil por ano, cerca de R$ 6,7 mil por mês), capital social, tempo de casa, atividade e o bairro. É estimativa: seja realista, não otimista.
+- "tpvMin": o piso dessa faixa, em reais (só o número).
+- "potencial" (0 a 100) e "nivel" ("alto","medio","baixo"): segmento que usa muito cartão, porte, tempo de abertura (negócio novo precisa de maquininha; antigo precisa de motivo para trocar) e o que já deu certo ou errado para ele.
+- "porque" (até 20 palavras), "sobre" (o que o negócio vende, até 12 palavras, só o que dá para deduzir da atividade), "oferta" (id da tabela), "dor" (a principal, até 12 palavras),
+- "mensagem": WhatsApp curto, até 45 palavras, tom de conversa, em primeira pessoa, assinado por ${pn}, sem prometer o que não está nas regras.
+Responda só com JSON: {"itens":[{"cnpj":"","tpv":"","tpvMin":0,"potencial":0,"nivel":"","porque":"","sobre":"","oferta":"","dor":"","mensagem":""}]}`;
+}
+const IA = () => (typeof SAMPLE !== 'undefined' && SAMPLE) || null;
+async function rankIA(L) {
+  const S = IA(); L = L.filter(x => !(x.ia && x.ia.tpv));
+  if (!S || !L.length) return;
+  MP.px.rank = true; cartao();
+  try {
+    for (let i = 0; i < L.length; i += 20) {
+      const B = L.slice(i, i + 20);
+      const r = await S.json(promptRank(B, MP.px.onde || 'Campina Grande'), { modelTier: 'default', maxTokens: 7000 });
+      const T = v => String(v == null ? '' : v).trim();
+      (Array.isArray(r && r.itens) ? r.itens : []).forEach(o => {
+        const x = MP.sug.get(ppDig(o.cnpj)); if (!x) return;
+        const ant = x.ia && x.ia.full ? x.ia : null, tpv = T(o.tpv);
+        x.ia = ant ? { ...ant, tpv: ant.tpv || tpv, tpvMin: ant.tpvMin || tpvNum(o.tpvMin || tpv) } : {
+          full: false, potencial: Math.max(0, Math.min(100, +o.potencial || 0)), nivel: T(o.nivel), porque: T(o.porque), tpv, tpvMin: tpvNum(o.tpvMin || tpv),
+          sobre: T(o.sobre), oferta: T(o.oferta), dores: o.dor ? [{ dor: T(o.dor), sol: '' }] : [], msg: T(o.mensagem), em: Date.now()
+        };
+        try { pxSaveCache(x); } catch (e) {}
+      });
+      saveSug(); desenhar();
+    }
+  } catch (e) { toast(typeof pxErr === 'function' ? pxErr(e) : 'Não consegui falar com a IA agora.'); }
+  MP.px.rank = false; desenhar();
+}
+async function pesquisaCompleta(d) {
+  const x = MP.sug.get(d), S = IA(); if (!x) return;
+  if (!S) { toast('A IA ainda não está configurada no Supabase.'); return; }
+  MP.px.ia[d] = true; cartao();
+  try {
+    const r = await S.json(pxPromptFull(x), { modelTier: 'default', web: { max_uses: 5 }, maxTokens: 3000 });
+    const T = v => String(v == null ? '' : v).trim();
+    const tpv = T(r.tpvEstimado) || (x.ia && x.ia.tpv) || '';
+    x.ia = { full: true, potencial: Math.max(0, Math.min(100, +r.potencial || 0)), nivel: T(r.nivel), porque: T(r.porque), tpv, tpvMin: tpvNum(tpv) || (x.ia && x.ia.tpvMin) || 0,
+      oferta: T(r.oferta), ofertaPorque: T(r.ofertaPorque), sobre: T(r.sobre), horario: T(r.horario),
+      rapport: (Array.isArray(r.rapport) ? r.rapport : []).map(T).filter(Boolean).slice(0, 3),
+      dores: (Array.isArray(r.dores) ? r.dores : []).filter(o => o && o.dor).slice(0, 4).map(o => ({ dor: T(o.dor), sol: T(o.comoAGetnetResolve) })),
+      porta: T(r.abordagemPorta), msg: T(r.mensagemWhatsApp),
+      objecoes: (Array.isArray(r.objecoes) ? r.objecoes : []).filter(o => o && o.objecao).slice(0, 3).map(o => ({ o: T(o.objecao), r: T(o.resposta) })),
+      cuidado: T(r.cuidado), em: Date.now() };
+    x.web = { site: T(r.site), whats: T(r.whatsappPublico), tel: T(r.telefonePublico) };
+    const soc = [];
+    [['instagram', r.instagram], ['facebook', r.facebook]].forEach(([net, url]) => { url = T(url); if (/^https?:\/\/(www\.)?(instagram|facebook)\.com\/[A-Za-z0-9_.\-]+/i.test(url)) soc.push({ net, h: url.replace(/\/+$/, '').split('/').pop(), url, title: '' }); });
+    if (soc.length) x.soc = soc;
+    saveSug(); try { pxSaveCache(x); } catch (e) {}
+  } catch (e) { toast(typeof pxErr === 'function' ? pxErr(e) : 'Não consegui falar com a IA agora.'); }
+  delete MP.px.ia[d]; desenhar();
+}
+
+async function geoSug(x, centro) {
+  const j = x.j, cid = tcase(j.municipio || '') || 'Campina Grande';
+  const rua = tcase([j.descricao_tipo_logradouro, j.logradouro].filter(Boolean).join(' ')), bai = tcase(j.bairro || '');
+  const num = j.numero && !/^s\/?n$/i.test(j.numero) ? String(j.numero).trim() : '';
+  if (!rua) return null;
+  const velho = Date.now() - 7 * 864e5, T = [];
+  if (num) T.push({ k: 'a:' + nrm([rua + ', ' + num, bai, cid].filter(Boolean).join(', ')), q: [rua + ', ' + num, bai, cid, 'Paraíba'].filter(Boolean).join(', '), casa: true });
+  T.push({ k: 'r:' + nrm([rua, bai, cid].filter(Boolean).join(', ')), q: [rua, bai, cid, 'Paraíba'].filter(Boolean).join(', '), casa: false });
+  for (const t of T) {
+    let r = GC[t.k];
+    if (!r || (r.miss && r.t < velho)) {
+      r = await buscaGeo(t.q, false);
+      if (r === 'pare') return 'pare';
+      if (r) { GC[t.k] = r.miss ? { miss: 1, t: Date.now() } : r; saveGC(); }
+    }
+    if (r && r.lat != null && (!centro || hav(centro, r) < 15)) {
+      const exato = t.casa && r.t !== 'road';
+      return exato ? { lat: r.lat, lng: r.lng, q: 'endereco' } : { ...espalha(r, x.d, 0.5), q: 'rua' };
+    }
+  }
+  return null;
+}
+
+async function pxBuscar() {
+  if (MP.px.busy || !MP.map) return;
+  if (!(typeof VCS !== 'undefined' && VCS && VCS.base)) { toast('A base da Receita não está disponível agora.'); return; }
+  const segEl = $m('mpPxSeg'), termo = (($m('mpPxTermo') || {}).value || '').trim();
+  const seg = segEl ? segEl.value : 'geral';
+  MP.px.seg = seg; MP.px.termo = termo; MP.px.tel = !!($m('mpPxTel') || {}).checked; MP.px.novas = !!($m('mpPxNovas') || {}).checked;
+  const c = MP.map.getCenter(), centro = { lat: c.lat, lng: c.lng };
+  MP.pxOpen = false; MP.px.busy = true; MP.px.centro = centro; desenhar();
+  try {
+    msg('Prospector: vendo onde fica esta área…');
+    const o = await ondeFica(centro) || {};
+    const cidade = o.cidade || MP.cidade || 'Campina Grande'; MP.cidade = cidade;
+    MP.px.onde = [o.bairro, cidade].filter(Boolean).join(', ');
+    let cn = null;
+    if (termo.length >= 3) cn = await pxCnaes({ termo, seg: '' });
+    else if (seg && seg !== 'geral') cn = PX_SEG[seg] || null;
+    else cn = [...new Set(Object.values(PX_SEG).flat())];
+    const texto = !cn && termo.length >= 3 ? termo : null;
+    if (!cn && !texto) { msg(''); toast('Escolha um segmento ou escreva o que procurar'); return; }
+    msg(`Prospector: procurando ${termo || (seg !== 'geral' ? segName(seg) || seg : 'comércios')} perto de ${MP.px.onde || cidade} na base da Receita…`);
+    const exc = [...new Set([...(state.leads || []).map(l => dig(l.cnpj)), ...MP.desc, ...MP.sug.keys()].filter(d => d.length === 14))];
+    const rows = await VCS.base.buscar({
+      p_cnaes: cn, p_texto: texto, p_municipio: pxNorm(cidade) || null, p_bairros: o.bairro ? [pxNorm(o.bairro)] : null,
+      p_cep_ref: o.cep && o.cep.length === 8 ? o.cep : null, p_so_tel: MP.px.tel, p_novas_meses: MP.px.novas ? 12 : null,
+      p_porte: null, p_excluir: exc.length ? exc : null, p_limite: 20, p_offset: 0
+    });
+    if (!rows.length) { msg(''); toast('Não achei empresas novas nessa área com esse filtro. Tente outro segmento ou mova o mapa.'); return; }
+    const novos = rows.map(r => {
+      const it = pxItem(r, { seg: seg !== 'geral' ? seg : '' });
+      const ca = PX.cache && PX.cache[it.d];
+      const x = { d: it.d, j: it.j, seg: it.seg || pxSegDe(it.j.cnae) || '', nb: it.nb, ia: ca && ca.ia || null, soc: ca && ca.soc || [], web: ca && ca.web || null, p: null, em: Date.now() };
+      MP.sug.set(x.d, x); return x;
+    });
+    MP.on.sug = true; saveSug(); desenhar();
+    const ia = rankIA(novos);
+    let k = 0, achou = 0;
+    for (const x of novos) {
+      k++; msg(`Prospector: colocando no mapa ${k} de ${novos.length}…`);
+      const p = await geoSug(x, centro);
+      if (p === 'pare') break;
+      if (p) { x.p = p; achou++; } else if (x.nb && o.bairro) { x.p = { ...espalha(centro, x.d, 2), q: 'rua' }; achou++; } else x.geo = 'miss';
+      saveSug(); refresh();
+    }
+    msg(IA() && MP.px.rank ? 'Prospector: estimando TPV e potencial com a IA…' : '');
+    await ia;
+    msg('');
+    const pts = novos.filter(x => x.p);
+    if (pts.length) MP.map.fitBounds(window.L.latLngBounds(pts.map(x => [x.p.lat, x.p.lng]).concat([[centro.lat, centro.lng]])), { padding: [40, 40], maxZoom: 17 });
+    toast(`Prospector achou ${novos.length} empresa${novos.length > 1 ? 's' : ''}${achou < novos.length ? ` (${achou} no mapa)` : ''}. Toque nos pins ★.`);
+  } catch (e) {
+    msg('');
+    toast(/empresas_pb|buscar_empresas|does not exist|schema cache/i.test((e && e.message) || '') ? 'A base da Receita ainda não foi carregada no Supabase.' : 'Não consegui buscar agora. Confira a internet e tente de novo.');
+  } finally { MP.px.busy = false; desenhar(); }
+}
+
+/* adicionar a sugestão à carteira, com ponto no mapa, TPV estimado e a análise */
+function leadBase(o) {
+  return Object.assign({ id: newId(), nome: '', cnpj: '', cpf: '', razao: '', socios: '', decisor: '', email: '', contato: '', telefone: '', tpv: 0, etapa: 'prospeccao',
+    adquirente: '', concorrente: '', segmento: '', cep: '', rua: '', numero: '', endereco: '', bairro: '', cidade: '', area: '', lat: null, lng: null, mix: {}, taxas: {},
+    proxData: '', proxHora: '', proxTipo: '', obs: '', instagram: '', historico: [], criado: Date.now(), atualizado: Date.now() }, o);
+}
+async function addSug(d) {
+  const x = MP.sug.get(d); if (!x) return;
+  const ja = naCarteira(d); if (ja) { MP.sug.delete(d); saveSug(); toast('Esse CNPJ já está na carteira'); MP.sel = ja.id; desenhar(); return; }
+  const j = x.j, a = x.ia;
+  const socios = (j.qsa || []).map(q => q.nome_socio ? tcase(q.nome_socio) + (q.qualificacao_socio ? ` — ${q.qualificacao_socio}` : '') : '').filter(Boolean);
+  const rua = tcase([j.descricao_tipo_logradouro, j.logradouro].filter(Boolean).join(' ')), numero = j.numero && !/^s\/?n$/i.test(j.numero) ? String(j.numero) : '', cep = ppDig(j.cep);
+  const pk = ppPorte(j), of = a && a.oferta && GN && GN.offers ? GN.offers.find(o => o.id === a.oferta) : null;
+  const tel = pxCel(x.web && (x.web.whats || x.web.tel)) || pxTel(x.web && (x.web.whats || x.web.tel)) || pxTel(j.ddd_telefone_1) || pxTel(j.ddd_telefone_2);
+  const obs = [j.cnae_fiscal_descricao ? 'Atividade (CNAE): ' + j.cnae_fiscal_descricao : '', pk && PORTE[pk] ? `Porte: ${PORTE[pk][0]}, ${PORTE[pk][1]}` : '',
+    a && a.tpv ? `TPV estimado pela IA: ${a.tpv}` : '', a ? `Potencial (IA): ${a.potencial}/100 · ${a.porque}` : '',
+    ...(x.soc || []).map(s => (s.net === 'instagram' ? 'Instagram' : 'Facebook') + ': ' + s.url),
+    'Encontrado no Mapa pelo Prospector IA (base da Receita).'].filter(Boolean).join('\n');
+  const l = leadBase({ nome: nomeJ(j), cnpj: cnpjMask(d), razao: tcase(j.razao_social || ''), socios: socios.join('\n'),
+    decisor: socios[0] ? socios[0].split(' — ')[0] : '', email: String(j.email || '').toLowerCase(), contato: socios[0] ? socios[0].split(' — ')[0].split(' ')[0] : '',
+    telefone: fmtTel(tel || ''), tpv: (a && a.tpvMin) || 0, segmento: x.seg || '', cep: cep.length === 8 ? cepMask(cep) : '', rua, numero,
+    endereco: rua + (numero ? ', ' + numero : ''), bairro: ppBairro(j.bairro || ''), cidade: tcase(j.municipio || ''),
+    lat: x.p && x.p.q !== 'rua' ? +x.p.lat.toFixed(6) : null, lng: x.p && x.p.q !== 'rua' ? +x.p.lng.toFixed(6) : null, obs,
+    instagram: ((x.soc || []).find(s => s.net === 'instagram') || {}).url || '' });
+  if (a) {
+    l.potencial = a.potencial;
+    l.ia = { texto: [`## Leitura do caso\n${a.porque}${a.sobre ? '\n' + a.sobre : ''}${a.tpv ? '\nTPV estimado: ' + a.tpv : ''}`,
+      of ? `## Oferta indicada\n**${of.tipo} ${of.name}**${a.ofertaPorque ? ' — ' + a.ofertaPorque : ''}` : '',
+      a.rapport && a.rapport.length ? `## Para criar conexão\n${a.rapport.map(r => '- ' + r).join('\n')}` : '',
+      a.dores && a.dores.length ? `## Dores do segmento\n${a.dores.map(o => `- **Dor:** ${o.dor}${o.sol ? ` *Como a Getnet resolve:* ${o.sol}` : ''}`).join('\n')}` : '',
+      a.objecoes && a.objecoes.length ? `## Objeções e respostas\n${a.objecoes.map(o => `- **Objeção:** "${o.o}" → ${o.r}`).join('\n')}` : '',
+      a.porta ? `## Próximo passo\nNa porta: "${a.porta}"` : '', a.cuidado ? `**Cuidado:** ${a.cuidado}` : '',
+      a.msg ? `## Mensagem para WhatsApp\n${a.msg.split('\n').map(t => '> ' + t).join('\n')}` : ''].filter(Boolean).join('\n\n'), em: a.em || Date.now() };
+  }
+  try {
+    await store.save(l);
+    MP.sug.delete(d); saveSug();
+    MP.on.pot = true; MP.sel = l.id;
+    toast(l.nome + ' adicionado à carteira (pin azul)');
+    setTimeout(desenhar, 150);
+  } catch (e) { toast('Não foi possível salvar'); }
+}
+
+/* ---------- comércios da rua (OpenStreetMap) ---------- */
+const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const TIPO = {
+  supermarket: 'Supermercado', convenience: 'Mercadinho / conveniência', bakery: 'Padaria', butcher: 'Açougue', clothes: 'Loja de roupas', shoes: 'Calçados',
+  hairdresser: 'Salão / barbearia', beauty: 'Estética', hardware: 'Ferragens', doityourself: 'Material de construção', car_repair: 'Oficina', car_parts: 'Autopeças',
+  mobile_phone: 'Celulares', electronics: 'Eletrônicos', furniture: 'Móveis', jewelry: 'Joalheria', optician: 'Ótica', pet: 'Pet shop', cosmetics: 'Cosméticos',
+  gift: 'Presentes', florist: 'Floricultura', alcohol: 'Bebidas', beverages: 'Bebidas', variety_store: 'Variedades', greengrocer: 'Hortifrúti', kiosk: 'Banca / quiosque',
+  stationery: 'Papelaria', books: 'Livraria', toys: 'Brinquedos', sports: 'Esportes', bicycle: 'Bicicletas', motorcycle: 'Motos', tyres: 'Pneus', car: 'Veículos',
+  computer: 'Informática', mall: 'Shopping', department_store: 'Loja de departamento', general: 'Armazém', fabric: 'Tecidos', bed: 'Colchões', perfumery: 'Perfumaria',
+  chemist: 'Drogaria', confectionery: 'Doceria', ice_cream: 'Sorveteria', restaurant: 'Restaurante', cafe: 'Café / lanchonete', fast_food: 'Lanchonete', bar: 'Bar',
+  pub: 'Bar', pharmacy: 'Farmácia', fuel: 'Posto', dentist: 'Dentista', clinic: 'Clínica', doctors: 'Consultório', veterinary: 'Veterinário', marketplace: 'Feira / mercado',
+  car_wash: 'Lava-jato', fitness_centre: 'Academia', tailor: 'Costureira', laundry: 'Lavanderia', copyshop: 'Copiadora / gráfica', houseware: 'Utilidades', paint: 'Tintas',
+  bag: 'Bolsas', boutique: 'Boutique', farm: 'Produtos agropecuários', frozen_food: 'Congelados', deli: 'Delicatessen', seafood: 'Peixaria', wine: 'Adega', tobacco: 'Tabacaria'
+};
+function comTipo(t) { const v = t.shop || t.amenity || t.craft || t.leisure || ''; return TIPO[v] || (v ? tcase(v.replace(/_/g, ' ')) : 'Comércio'); }
+function comEnd(t) { return [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', '), t['addr:suburb'] || t['addr:neighbourhood']].filter(Boolean).join(' · '); }
+
+function comToggle() {
+  if (!MP.map) return;
+  MP.com.on = !MP.com.on;
+  if (!MP.com.on) { MP.com.layer.clearLayers(); if (MP.sel && String(MP.sel).startsWith('c:')) MP.sel = null; desenhar(); return; }
+  desenhar();
+  if (MP.map.getZoom() < 16) { toast('Mostrando os comércios da rua. Aproxime o mapa para ver os pontos.'); MP.map.setZoom(16); return; }
+  comBuscar();
+}
+async function comBuscar() {
+  if (!MP.com.on || !MP.map || MP.com.busy) return;
+  if (MP.map.getZoom() < 16) { msg('Aproxime o mapa para ver os comércios da rua'); setTimeout(() => { if (!MP.px.busy && !MP.geo.busy) msg(''); }, 2500); return; }
+  const vb = MP.map.getBounds();
+  if (MP.com.boxes.some(b => b.contains(vb))) { comDesenhar(); return; }
+  const b = vb.pad(0.25), bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(5)).join(',');
+  const q = `[out:json][timeout:25];(nwr["shop"](${bb});nwr["amenity"~"^(restaurant|cafe|fast_food|bar|pub|pharmacy|ice_cream|fuel|dentist|clinic|doctors|veterinary|marketplace|car_wash)$"](${bb});nwr["craft"~"^(bakery|confectionery|tailor|optician|car_repair)$"](${bb});nwr["leisure"="fitness_centre"](${bb}););out center tags 500;`;
+  MP.com.busy = true; msg('Carregando os comércios da rua…');
+  let ok = false;
+  for (const u of OVP) {
+    try {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 30000);
+      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
+      clearTimeout(t);
+      if (!r.ok) continue;
+      const j = await r.json();
+      (j.elements || []).forEach(e => {
+        const lat = e.lat != null ? e.lat : e.center && e.center.lat, lng = e.lon != null ? e.lon : e.center && e.center.lon;
+        if (lat == null || !e.tags) return;
+        MP.com.items.set(e.type[0] + e.id, { id: e.type[0] + e.id, p: { lat, lng }, t: e.tags });
+      });
+      MP.com.boxes.push(b); ok = true; break;
+    } catch (e) {}
+  }
+  MP.com.busy = false;
+  if (!MP.px.busy && !MP.geo.busy) msg('');
+  if (!ok) toast('Não consegui carregar os comércios agora. Tente de novo em instantes.');
+  else if (!MP.com.items.size) toast('O OpenStreetMap ainda não tem comércios cadastrados aqui.');
+  comDesenhar();
+}
+function comLead(c) {             // esse comércio já é da carteira? (mesmo nome a menos de 80 m)
+  const n = nrm(c.t.name || ''); if (n.length < 3) return null;
+  let best = null;
+  MP.pts.forEach(v => {
+    if (v.x.sug) return;
+    const ln = nrm(v.x.l.nome || '');
+    if ((ln.includes(n) || n.includes(ln)) && ln.length >= 3 && hav(c.p, v.x.p) < 0.08) best = v.x;
+  });
+  return best;
+}
+function comDesenhar() {
+  if (!MP.map || !MP.com.layer) return;
+  MP.com.layer.clearLayers();
+  if (!MP.com.on || MP.map.getZoom() < 15) return;
+  const L = window.L, vb = MP.map.getBounds().pad(0.3);
+  MP.com.items.forEach(c => {
+    if (!vb.contains([c.p.lat, c.p.lng])) return;
+    const lx = comLead(c), sel = MP.sel === 'c:' + c.id, nome = c.t.name || comTipo(c.t);
+    const m = L.marker([c.p.lat, c.p.lng], {
+      icon: L.divIcon({ html: `<div class="mpcom${lx ? ' cart' : ''}${sel ? ' sel' : ''}" style="--c:${lx ? COR[lx.cat] : '#5F6B7A'}"><i></i><span>${esc(nome)}</span></div>`, className: 'mpicon', iconSize: [14, 14], iconAnchor: [7, 7] }),
+      title: nome, keyboard: true, zIndexOffset: sel ? 900 : -100
+    });
+    m.on('click', () => { if (MP.fix) return; MP.pxOpen = false; MP.com.pick = null; MP.sel = 'c:' + c.id; desenhar(); centrar(c.p); });
+    MP.com.layer.addLayer(m);
+  });
+}
+function cartaoCom(c) {
+  const t = c.t, nome = t.name || '', lx = comLead(c);
+  const tel = t.phone || t['contact:phone'] || t['contact:whatsapp'] || t.mobile || '';
+  const insta = t['contact:instagram'] || t.instagram || '', site = t.website || t['contact:website'] || '';
+  const end = comEnd(t), pk = MP.com.pick;
+  let h = `<div class="mph" style="--c:${lx ? COR[lx.cat] : '#5F6B7A'}"><span class="mpdot"></span><div class="main"><b>${esc(nome || comTipo(t))}</b><span>${esc(comTipo(t))}${lx ? ' · na carteira' : ''}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>`;
+  if (end) h += `<div class="mpsub">${esc(end)}</div>`;
+  if (tel) h += `<div class="mpsub">Telefone: <b style="user-select:all">${esc(tel)}</b></div>`;
+  if (t.opening_hours) h += `<div class="mpsub">Horário: ${esc(t.opening_hours)}</div>`;
+  if (insta || site) h += `<div class="mpacts">${insta ? `<a class="btn sm" href="${esc(/^https?:/.test(insta) ? insta : 'https://instagram.com/' + insta.replace(/^@/, ''))}" target="_blank" rel="noopener">Instagram</a>` : ''}${site ? `<a class="btn sm" href="${esc(/^https?:/.test(site) ? site : 'https://' + site)}" target="_blank" rel="noopener">Site</a>` : ''}</div>`;
+  if (lx) {
+    return h + `<div class="mpacts"><button type="button" class="btn sm primary" data-open="${esc(lx.l.id)}">Abrir ficha de ${esc(lx.l.nome)}</button><a class="btn sm" href="${rota(c.p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a></div>`;
+  }
+  if (pk && pk.busy) h += `<div class="thinking"><i></i>Procurando ${esc(nome)} na base da Receita…</div>`;
+  else if (pk && pk.list && pk.list.length) {
+    h += `<div class="mpsub"><b>É alguma destas empresas?</b></div><div class="mpopt">${pk.list.map((x, i) => `<button type="button" data-mpcpick="${i}"><b>${esc(nomeJ(x.j))}</b><span>${esc(ppAddr(x.j))} · CNPJ ${cnpjMask(x.d)}</span></button>`).join('')}</div>`;
+  } else if (pk && pk.none) h += `<div class="mpwarn">Não achei "${esc(nome)}" na base da Receita da Paraíba. Pode estar com outro nome na Receita, ou ser informal.</div>`;
+  h += `<div class="mpacts">`;
+  if (nome && !(pk && (pk.busy || pk.list))) h += `<button type="button" class="btn sm primary" data-mpccnpj>${SVG(IC_EST, 16)}Achar CNPJ e potencial</button>`;
+  h += `<button type="button" class="btn sm" data-mpcadd>${ic('plus', 16)}Adicionar${nome ? ' sem CNPJ' : ''}</button><a class="btn sm" href="${rota(c.p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a></div>`;
+  return h + `<div class="mpsub" style="font-size:11.5px">Dados do OpenStreetMap, podem estar desatualizados.</div>`;
+}
+async function comCnpj() {
+  const id = MP.sel && String(MP.sel).startsWith('c:') ? MP.sel.slice(2) : null, c = id && MP.com.items.get(id);
+  if (!c || !c.t.name) return;
+  if (!(typeof VCS !== 'undefined' && VCS && VCS.base)) { toast('A base da Receita não está disponível agora.'); return; }
+  MP.com.pick = { id, busy: true }; cartao();
+  try {
+    const cidade = c.t['addr:city'] || MP.cidade || 'Campina Grande';
+    const rows = await VCS.base.buscar({ p_cnaes: null, p_texto: c.t.name, p_municipio: pxNorm(cidade) || null, p_bairros: null, p_cep_ref: null,
+      p_so_tel: false, p_novas_meses: null, p_porte: null, p_excluir: null, p_limite: 8, p_offset: 0 });
+    if (MP.sel !== 'c:' + id) return;
+    const tok = nrm(c.t.name).split(/\s+/).filter(w => w.length > 2), rua = nrm(c.t['addr:street'] || ''), num = String(c.t['addr:housenumber'] || '');
+    const L = (rows || []).map(r => pxItem(r, {})).map(x => {
+      const j = x.j, nm = nrm((j.nome_fantasia || '') + ' ' + (j.razao_social || '')), lg = nrm(j.logradouro || '');
+      x.sc = tok.filter(w => nm.includes(w)).length * 2 + (rua && lg && (rua.includes(lg) || lg.includes(rua.replace(/^(rua|avenida|av|travessa)\s+/, ''))) ? 3 : 0) + (num && String(j.numero || '') === num ? 2 : 0);
+      return x;
+    }).filter(x => x.sc >= 2).sort((a, b) => b.sc - a.sc);
+    if (L.length && (L.length === 1 || L[0].sc - L[1].sc >= 3) && L[0].sc >= 4) { MP.com.pick = null; virarSug(L[0], c); return; }
+    MP.com.pick = L.length ? { id, list: L.slice(0, 4) } : { id, none: true };
+  } catch (e) { MP.com.pick = null; toast('Não consegui buscar agora. Confira a internet e tente de novo.'); }
+  cartao();
+}
+function virarSug(it, c) {
+  const ja = naCarteira(it.d);
+  if (ja) { toast('Esse CNPJ já está na carteira'); MP.sel = ja.id; MP.com.pick = null; desenhar(); return; }
+  const ca = PX.cache && PX.cache[it.d];
+  const soc = [];
+  const ig = c.t['contact:instagram'] || c.t.instagram;
+  if (ig) { const url = /^https?:/.test(ig) ? ig : 'https://instagram.com/' + ig.replace(/^@/, ''); soc.push({ net: 'instagram', h: url.replace(/\/+$/, '').split('/').pop(), url, title: '' }); }
+  const tel = dig(c.t.phone || c.t['contact:phone'] || c.t['contact:whatsapp'] || c.t.mobile || '').replace(/^55(?=\d{10,11}$)/, '');
+  const x = { d: it.d, j: it.j, seg: pxSegDe(it.j.cnae) || '', ia: ca && ca.ia || null, soc: ca && ca.soc && ca.soc.length ? ca.soc : soc,
+    web: ca && ca.web || (tel ? { tel, whats: '', site: c.t.website || '' } : null), p: { lat: c.p.lat, lng: c.p.lng, q: 'exato' }, em: Date.now() };
+  MP.sug.set(x.d, x); saveSug();
+  MP.on.sug = true; MP.com.pick = null; MP.sel = 's:' + x.d;
+  MP.px.onde = MP.px.onde || MP.cidade || 'Campina Grande';
+  desenhar(); centrar(x.p);
+  rankIA([x]);
+}
+async function comAdd() {
+  const id = MP.sel && String(MP.sel).startsWith('c:') ? MP.sel.slice(2) : null, c = id && MP.com.items.get(id);
+  if (!c) return;
+  const t = c.t, nome = t.name || prompt('Nome do estabelecimento:', comTipo(t));
+  if (!nome) return;
+  const tel = dig(t.phone || t['contact:phone'] || t['contact:whatsapp'] || t.mobile || '').replace(/^55(?=\d{10,11}$)/, '');
+  const insta = t['contact:instagram'] || t.instagram || '';
+  const l = leadBase({ nome: String(nome).trim(), telefone: fmtTel(tel), rua: t['addr:street'] || '', numero: t['addr:housenumber'] || '',
+    endereco: [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(', '), bairro: t['addr:suburb'] ? ppBairro(t['addr:suburb']) : '',
+    cidade: t['addr:city'] || MP.cidade || 'Campina Grande', cep: dig(t['addr:postcode']).length === 8 ? cepMask(dig(t['addr:postcode'])) : '',
+    lat: +c.p.lat.toFixed(6), lng: +c.p.lng.toFixed(6), instagram: insta ? (/^https?:/.test(insta) ? insta : 'https://instagram.com/' + insta.replace(/^@/, '')) : '',
+    obs: ['Tipo: ' + comTipo(t), t.opening_hours ? 'Horário: ' + t.opening_hours : '', 'Encontrado no Mapa (comércios da rua, OpenStreetMap).'].filter(Boolean).join('\n') });
+  try { await store.save(l); MP.on.pot = true; MP.sel = l.id; MP.com.pick = null; toast(l.nome + ' adicionado à carteira (pin azul)'); setTimeout(desenhar, 150); }
+  catch (e) { toast('Não foi possível salvar'); }
 }
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mpclr],[data-mpsadd],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
-  else if (d.mpclose !== undefined) { MP.sel = null; desenhar(); }
+  else if (d.mpclose !== undefined) { MP.sel = null; MP.com.pick = null; desenhar(); }
   else if (d.mpfixok !== undefined) salvarPonto();
   else if (d.mpfixgps !== undefined) gpsAjuste();
   else if (d.mpfixno !== undefined) { fimAjuste(); desenhar(); }
   else if (d.mpsem !== undefined) { MP.semOpen = !MP.semOpen; semLocal(); }
+  else if (d.mppxgo !== undefined) pxBuscar();
+  else if (d.mppxno !== undefined) { MP.pxOpen = false; desenhar(); }
+  else if (d.mpclr !== undefined) { if (confirm('Tirar do mapa todas as sugestões do Prospector?')) { MP.sug.clear(); saveSug(); MP.pxOpen = false; desenhar(); } }
+  else if (d.mpsadd) addSug(d.mpsadd);
+  else if (d.mpsia) pesquisaCompleta(d.mpsia);
+  else if (d.mpscopy) { const x = MP.sug.get(d.mpscopy); if (x && x.ia && x.ia.msg) navigator.clipboard.writeText(x.ia.msg).then(() => toast('Mensagem copiada'), () => toast('Não consegui copiar')); }
+  else if (d.mpsdesc) { MP.desc.add(d.mpsdesc); MP.sug.delete(d.mpsdesc); saveSug(); MP.sel = null; toast('Sugestão descartada. O Prospector não vai mostrar de novo.'); desenhar(); }
+  else if (d.mpccnpj !== undefined) comCnpj();
+  else if (d.mpcpick !== undefined) { const pk = MP.com.pick, c = pk && MP.com.items.get(pk.id), it = pk && pk.list && pk.list[+d.mpcpick]; if (c && it) virarSug(it, c); }
+  else if (d.mpcadd !== undefined) comAdd();
   else if (d.mpfix) ajustar(d.mpfix);
   else if (d.mpver) { try { closeSheet('sDetail'); } catch (err) {} window.mpFoco(d.mpver); go('mapa'); }
 });
@@ -467,12 +1024,15 @@ window.mpOpen = async function () {
   desenhar();
   if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else ajustar(id); }, 80); }
   localizar();
+  /* sugestões salvas que ainda não ganharam ponto */
+  const falta = [...MP.sug.values()].filter(x => !x.p && x.geo !== 'miss');
+  if (falta.length && !MP.px.busy) (async () => { for (const x of falta) { if (state.view !== 'mapa') break; const p = await geoSug(x, null); if (p === 'pare') break; if (p) x.p = p; else x.geo = 'miss'; saveSug(); refresh(); } })();
 };
 window.mpRefresh = refresh;
 window.mpFoco = function (id) {          // abre o mapa já no pin do cliente (botão da ficha)
   const l = find(id); if (!l) return;
-  const cat = catDe(l, visita(l));
-  MP.on[cat] = true; if (MP.seg && l.segmento !== MP.seg) MP.seg = ''; if (cat === 'vis') MP.per = 'tudo';
-  fimAjuste(); MP.foco = id; MP.sel = id;
+  const cat = catDe(l);
+  MP.on[cat] = true; if (MP.seg && l.segmento !== MP.seg) MP.seg = ''; MP.per = 'tudo';
+  fimAjuste(); MP.pxOpen = false; MP.foco = id; MP.sel = id;
 };
 })();
