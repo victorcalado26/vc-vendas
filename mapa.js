@@ -8,6 +8,10 @@
      com TPV estimado, contato, sócios, dor, oferta e mensagem. "Adicionar à carteira" leva tudo para o sistema.
    - Indicações de visita (pins roxos ◆): todo dia útil (ou uma vez por semana) o Prospector escolhe sozinho, ao abrir o app,
      empresas perto do roteiro e dos bairros da carteira, com TPV estimado e ramo. Dá para mandar direto para a agenda.
+   - Novo estabelecimento pelo mapa: botão + (usa o GPS) ou toque longo no lugar; depois "Achar CNPJ" busca na Receita.
+   - Agente do mapa: lê os relatórios de visita (quem usa Rede, quem travou na RAV/antecipação, na taxa…), cria os
+     filtros "Relatórios" do mapa e monta um plano do dia; o Prospector usa isso para escolher e escrever as mensagens.
+   - Proposta no pin: taxa de hoje x proposta do concorrente x Getnet, com cálculo em R$; salva na ficha e abre a apresentação.
    - Minimapa no Início, logo abaixo do resumo vermelho: toque para abrir o mapa; lista as indicações do dia.
    - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
@@ -51,7 +55,8 @@ const MP = {
   sel: null, pts: new Map(), sem: [], semOpen: false, tRef: 0, geo: { busy: false },
   sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null, passo: '', err: '', parar: false },
   com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: '',
-  ind: { busy: false, msg: '', err: '' }, indTentou: false, mini: null, gq: { fila: [], on: false }
+  ind: { busy: false, msg: '', err: '' }, indTentou: false, mini: null, gq: { fila: [], on: false },
+  rel: '', soIds: null, rel2: { busy: false }, plano: { busy: false, data: '', acoes: [] }, lc: null, novo: null, agTentou: false, relTentou: false, pz: null
 };
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -247,6 +252,30 @@ function estilos() {
 .mpsec{background:var(--surface);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .mpsec>b{font-size:14px}
 .mpsec>span{font-size:12.5px;color:var(--muted)}
+.mpfab button.nv{background:var(--ink);color:var(--bg)}
+.mpin.novo{--c:#7C3AED}
+.mpin.novo b{font-size:22px;font-weight:700}
+.mpform textarea{border:0;border-radius:12px;background:var(--surface);padding:10px 12px;font:inherit;font-size:14px;color:var(--ink);width:100%;box-sizing:border-box;resize:vertical}
+.mprel{display:flex;gap:6px;align-items:flex-start;font-size:13px;color:var(--ink2);background:var(--surface);border-radius:12px;padding:7px 10px}
+.mprel svg{flex:0 0 auto;margin-top:2px}
+.mpplano{display:flex;flex-direction:column;gap:8px}
+.mpacao{text-align:left;border:0;background:var(--bg);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;cursor:pointer;font:inherit;color:var(--ink)}
+.mpcard .mpacao{background:var(--bg)}
+.mpacao b{font-size:14px}
+.mpacao span{font-size:13px;color:var(--ink2)}
+.mpacao em{font-style:normal;font-size:12.5px;font-weight:700;color:#7C3AED}
+.mpsec .card-h{margin:0}
+.mpsel[hidden]{display:none}
+.mppz{position:fixed;inset:0;z-index:150;background:rgba(28,21,23,.45);display:flex;justify-content:center;align-items:flex-end}
+.mppz[hidden]{display:none}
+.mppz-in{background:var(--bg);width:100%;max-width:640px;height:94dvh;border-radius:24px 24px 0 0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 -10px 40px rgba(28,21,23,.25)}
+.mppz-h{padding:12px 14px;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+.mppz-h .main{display:flex;flex-direction:column;min-width:0}
+.mppz-h b{font:700 17px/1.2 var(--fd)}
+.mppz-h span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mppz-b{flex:1;overflow:auto;padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px;-webkit-overflow-scrolling:touch}
+.mppz-f{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);background:var(--bg)}
+.mppz-f .btn{flex:1 1 auto}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -262,12 +291,14 @@ function montar() {
     <div class="mpbar">
       <select class="mpsel" id="mpPer" aria-label="Visitas">${PERIODOS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
       <select class="mpsel" id="mpSeg" aria-label="Segmento"></select>
+      <select class="mpsel" id="mpRel" aria-label="Filtro dos relatórios"></select>
     </div>
     <div class="mpwrap" id="mpWrap">
       <div id="mpMap" role="region" aria-label="Mapa dos clientes"></div>
       <div class="mpcross" id="mpCross" hidden></div>
       <div class="mpmsg" id="mpMsg" hidden></div>
       <div class="mpfab">
+        <button type="button" class="nv" id="mpNovo" aria-label="Novo estabelecimento aqui" title="Novo estabelecimento">${ic('plus', 24)}</button>
         <button type="button" class="px" id="mpPx" aria-label="Prospector IA: buscar clientes nesta área" title="Prospector IA">${SVG(IC_EST, 22)}</button>
         <button type="button" id="mpCom" aria-label="Comércios da rua" title="Comércios da rua">${SVG(IC_LOJA, 22)}</button>
         <button type="button" id="mpBase" aria-label="Trocar o tipo de mapa" title="Tipo de mapa">${SVG(IC_CAM, 21)}</button>
@@ -279,6 +310,8 @@ function montar() {
     <div id="mpSem"></div>`;
   $m('mpPer').addEventListener('change', e => { MP.per = e.target.value; desenhar(); });
   $m('mpSeg').addEventListener('change', e => { MP.seg = e.target.value; desenhar(); });
+  $m('mpRel').addEventListener('change', e => { MP.rel = e.target.value; MP.soIds = null; MP.sel = null; desenhar(); verTodos(true); });
+  $m('mpNovo').addEventListener('click', () => { if (MP.novo) { MP.novo.m.setLatLng(MP.map.getCenter()); novoEndereco(); } else novoIniciar(null, true); });
   $m('mpMe').addEventListener('click', pertoDeMim);
   $m('mpAll').addEventListener('click', () => verTodos(true));
   $m('mpBase').addEventListener('click', trocarBase);
@@ -327,9 +360,11 @@ async function iniciarMapa() {
   MP.com.layer = L.layerGroup().addTo(MP.map);
   MP.map.on('click', e => {
     if (MP.fix) { MP.fix.m.setLatLng(e.latlng); return; }
+    if (MP.novo) { MP.novo.m.setLatLng(e.latlng); novoEndereco(); return; }
     if (MP.pxOpen) return;
     if (MP.sel) { MP.sel = null; MP.com.pick = null; desenhar(); }
   });
+  MP.map.on('contextmenu', e => { if (MP.fix) return; if (MP.novo) { MP.novo.m.setLatLng(e.latlng); novoEndereco(); return; } novoIniciar(e.latlng, false); });   /* toque longo: novo estabelecimento ali */
   MP.map.on('zoomend', rotulos);
   MP.map.on('moveend', () => { if (MP.com.on) { clearTimeout(MP.com.t); MP.com.t = setTimeout(comBuscar, 700); } });
   msg('');
@@ -372,6 +407,8 @@ function passa(x) {
   if (!MP.on[x.cat]) return false;
   if (MP.seg && x.l.segmento !== MP.seg) return false;
   if (!noPeriodo(x.vi)) return false;
+  if (MP.soIds && !MP.soIds.ids.has(x.l.id)) return false;
+  if (!relPassa(x.l)) return false;
   return true;
 }
 function sugs() {             // sugestões que ainda não viraram cliente
@@ -395,12 +432,18 @@ function desenhar() {
   if (MP.seg && !segs.some(s => s[0] === MP.seg)) MP.seg = '';
   $m('mpSeg').innerHTML = `<option value="">Todos os segmentos</option>` + segs.map(([k, n]) => `<option value="${esc(k)}" ${k === MP.seg ? 'selected' : ''}>${esc(n)}</option>`).join('');
   $m('mpPer').value = MP.per;
+  const RO = relOpcoes();
+  if (MP.rel && !RO.A.some(a => 'a:' + a[0] === MP.rel) && !RO.Mo.some(m => 'm:' + m[0] === MP.rel)) MP.rel = '';
+  $m('mpRel').innerHTML = `<option value="">Relatórios: todos</option>` + (RO.A.length ? `<optgroup label="Maquininha que usa hoje">${RO.A.map(([a, n]) => `<option value="a:${esc(a)}" ${MP.rel === 'a:' + a ? 'selected' : ''}>Usa ${esc(a)} (${n})</option>`).join('')}</optgroup>` : '')
+    + (RO.Mo.length ? `<optgroup label="Motivo / objeção">${RO.Mo.map(([k, n, c]) => `<option value="m:${k}" ${MP.rel === 'm:' + k ? 'selected' : ''}>${esc(n)} (${c})</option>`).join('')}</optgroup>` : '');
+  $m('mpRel').hidden = !RO.A.length && !RO.Mo.length && !MP.rel;
+  if (MP.soIds) $m('mpCats').insertAdjacentHTML('afterbegin', `<button type="button" class="chip mpchip" data-mpsoids aria-pressed="true" style="--c:#7C3AED">${ic('x', 14)}${esc(MP.soIds.titulo)}</button>`);
   const cross = $m('mpCross'); if (cross) cross.hidden = !MP.pxOpen || MP.px.busy;
   const bp = $m('mpPx'); if (bp) bp.classList.toggle('on', MP.pxOpen || MP.px.busy);
   const bc = $m('mpCom'); if (bc) bc.classList.toggle('on', MP.com.on);
 
   const V = R.filter(x => passa(x) && !(MP.fix && MP.fix.id === x.l.id)), SS = sem.filter(passa);
-  const SV = [...(MP.on.sug ? SC : []), ...(MP.on.ind ? SI : [])].filter(x => x.p);
+  const SV = MP.rel || MP.soIds ? [] : [...(MP.on.sug ? SC : []), ...(MP.on.ind ? SI : [])].filter(x => x.p);
   MP.sem = SS;
   const loc = S.filter(x => !x.p && x.geo !== 'miss').length;
   $m('mpCount').textContent = `${V.length + SV.length} no mapa${SS.length ? ` · ${SS.length} sem ponto` : ''}${loc ? ` · ${loc} localizando` : ''}`;
@@ -451,7 +494,7 @@ function centrar(p) {
   MP.map.setView(MP.map.unproject(pt.add([0, 110]), z), z, { animate: true });   // pin acima do cartão
 }
 function selecionar(id) {
-  if (MP.fix) return;
+  if (MP.fix || MP.novo) return;
   MP.pxOpen = false; MP.com.pick = null;
   MP.sel = id; desenhar();
   const v = MP.pts.get(id);
@@ -463,7 +506,16 @@ const rota = p => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&des
 const nomeJ = j => tcase(j.nome_fantasia || j.razao_social || '');
 function cartao() {
   const el = $m('mpCard'); if (!el) return;
-  const show = h => { el.hidden = false; el.innerHTML = h; };
+  if ($m('mpPxTermo')) {          // guarda o que já foi digitado no painel do Prospector antes de redesenhar
+    MP.px.termo = $m('mpPxTermo').value; MP.px.seg = ($m('mpPxSeg') || {}).value || MP.px.seg;
+    MP.px.tel = !!($m('mpPxTel') || {}).checked; MP.px.novas = !!($m('mpPxNovas') || {}).checked;
+  }
+  const show = (h, modo) => { el.hidden = false; el.innerHTML = h; el.dataset.modo = modo || ''; };
+  if (MP.novo) {                  // formulário do novo estabelecimento: não redesenha para não apagar o que foi digitado
+    if (el.dataset.modo !== 'novo' || el.hidden) show(cartaoNovo(), 'novo');
+    novoEndTxt();
+    return;
+  }
   if (MP.fix) {
     const l = find(MP.fix.id);
     return show(`<div class="mph" style="--c:var(--ink)"><span class="mpdot"></span><div class="main"><b>Ajustar ponto${l ? ': ' + esc(l.nome) : ''}</b><span>Arraste o pin ou toque no mapa no lugar certo</span></div><button type="button" class="mpx" data-mpfixno aria-label="Cancelar">${ic('x', 18)}</button></div>
@@ -473,25 +525,40 @@ function cartao() {
   if (MP.pxOpen) return show(cartaoPx());
   if (MP.sel && String(MP.sel).startsWith('c:')) { const c = MP.com.items.get(MP.sel.slice(2)); if (c) return show(cartaoCom(c)); MP.sel = null; }
   const v = MP.sel && MP.pts.get(MP.sel);
-  if (!v) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!v) { el.hidden = true; el.innerHTML = ''; el.dataset.modo = ''; return; }
   if (v.x.sug) return show(cartaoSug(v.x.s));
-  const { l, vi, cat, p } = v.x, wa = waUrl(l);
+  const { l, vi, cat, p } = v.x, wa = waUrl(l), r = relDe(l), lc = MP.lc && MP.lc.id === l.id ? MP.lc : null;
   const sub = [segName(l.segmento), l.bairro, l.tpv ? M(l.tpv) + '/mês' : ''].filter(Boolean).map(esc).join(' · ');
   const vis = vi.last ? `✓ Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
   const prox = l.proxData && isOpen(l) ? ` · Próximo contato: ${fmtDate(l.proxData)}${l.proxHora ? ' ' + esc(l.proxHora) : ''}` : '';
   const ap = p.q === 'endereco' ? 'pelo endereço' : p.q === 'bairro' ? 'pelo centro do bairro' : '';
+  let rel = '';
+  if (r && (r.adq || r.motivos.length || r.taxa || r.resumo)) {
+    const it = [r.adq ? 'Usa <b>' + esc(r.adq) + '</b>' : '', ...r.motivos.map(m => '<b>' + esc(MOTN[m]) + '</b>'), r.taxa ? esc(r.taxa) : ''].filter(Boolean).join(' · ');
+    rel = `<div class="mprel">${ic('edit', 14)}<span><b>Do relatório:</b> ${it}${r.resumo ? (it ? '<br>' : '') + esc(r.resumo) : ''}</span></div>`;
+  }
+  let cn = '';
+  if (lc && lc.busy) cn = `<div class="thinking"><i></i>Procurando ${esc(l.nome)} na base da Receita…</div>`;
+  else if (lc && lc.list) cn = `<div class="mpsub"><b>É alguma destas empresas?</b></div><div class="mpopt">${lc.list.map((x, i) => `<button type="button" data-mplcpick="${i}"><b>${esc(nomeJ(x.j))}</b><span>${esc(ppAddr(x.j))} · CNPJ ${cnpjMask(x.d)}</span></button>`).join('')}</div>`;
+  else if (lc && lc.none) cn = `<div class="mpwarn">Não achei "${esc(l.nome)}" na base da Receita. Pode estar com outro nome lá, ou ser informal. Dá para pôr o CNPJ na ficha.</div>`;
   show(`<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' || cat === 'ind' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
     ${sub ? `<div class="mpsub">${sub}</div>` : ''}
     <div class="mpsub">${vis}${prox}</div>
     ${cat === 'ind' ? `<div class="mpsub" style="color:${COR.ind}"><b>◆ Indicado pelo Prospector IA</b>${l.proxData ? ' · visita na agenda ' + quandoTxt(l.proxData) : ''}</div>` : ''}
     ${cat === 'perd' && l.motivoPerda ? `<div class="mpsub">Motivo da perda: <b>${esc(l.motivoPerda)}</b></div>` : ''}
+    ${rel}
+    ${pzResumoPin(l)}
     ${p.q === 'visita' ? `<div class="mpsub">Ponto do GPS do check-in.</div>` : ''}
     ${ap ? `<div class="mpwarn">Ponto aproximado (${ap}). Toque em Ajustar ponto quando estiver no cliente.</div>` : ''}
+    ${cn}
     <div class="mpacts">
       <button type="button" class="btn sm primary" data-open="${esc(l.id)}">Abrir ficha</button>
+      <button type="button" class="btn sm" data-mppz="${esc(l.id)}">${ic('spark', 16)}${l.propMapa ? 'Ver proposta' : 'Proposta'}</button>
       ${isOpen(l) ? `<button type="button" class="btn sm" data-checkin="${esc(l.id)}">${ic('pin', 16)}Check-in</button>` : ''}
       <a class="btn sm" href="${rota(p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>
       ${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>` : ''}
+      ${!dig(l.cnpj) && !(lc && (lc.busy || lc.list)) ? `<button type="button" class="btn sm" data-mplcnpj="${esc(l.id)}">${SVG(IC_EST, 16)}Achar CNPJ</button>` : ''}
+      ${r && r.adq && !(l.adquirente || '').trim() ? `<button type="button" class="btn sm" data-mpreladq="${esc(l.id)}">Salvar "${esc(r.adq)}" na ficha</button>` : ''}
       <button type="button" class="btn sm" data-mpfix="${esc(l.id)}">${ic('edit', 16)}Ajustar ponto</button>
     </div>`);
 }
@@ -516,6 +583,7 @@ function cartaoPx() {
     </div>
     <div class="mpacts"><button type="button" class="btn sm primary" data-mppxgo>${SVG(IC_EST, 16)}${MP.px.err ? 'Tentar de novo' : 'Buscar nesta área'}</button><button type="button" class="btn sm" data-mppxno>Cancelar</button>
     ${n ? `<button type="button" class="btn sm" data-mpclr>Limpar sugestões (${n})</button>` : ''}</div>
+    ${planoHtml(true)}
     <div class="mpsec"><b style="color:${COR.ind}">◆ Indicações de visita automáticas</b>
       <span>O Prospector escolhe sozinho as empresas para você visitar, perto do seu roteiro e dos bairros da sua carteira, já com TPV estimado e ramo. Os pins ficam roxos.</span>
       <div class="mpform">
@@ -660,7 +728,7 @@ async function ondeFica(p) {        // rua, bairro, CEP e cidade do centro do ma
   try {
     const r = await nomi(u); if (!r.ok) return null;
     const a = ((await r.json()) || {}).address || {};
-    return { cep: dig(a.postcode), bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', cidade: a.city || a.town || a.municipality || a.village || '', rua: a.road || '' };
+    return { cep: dig(a.postcode), bairro: a.suburb || a.neighbourhood || a.quarter || a.city_district || '', cidade: a.city || a.town || a.municipality || a.village || '', rua: a.road || '', numero: a.house_number || '' };
   } catch (e) { return null; }
 }
 async function localizar() {
@@ -704,6 +772,8 @@ ${agOfferTxt()}
 ${AG_REGRAS}
 
 ${pxLearnTxt()}
+
+${insightsTxt()}
 
 Para cada empresa:
 - "ramo": o ramo de atuação em até 4 palavras, do jeito que se fala na rua (ex.: "Loja de roupas", "Mercadinho", "Oficina mecânica").
@@ -1036,7 +1106,7 @@ function indicacoes() {        // indicações ativas: sugestões roxas + client
 }
 function miniLista() {
   const I = indicacoes(), soS = I.filter(i => !i.ag).length, hj = I.filter(i => i.dia <= today());
-  let h = '';
+  let h = planoHtml(false);
   if (MP.ind.busy) h += `<div class="thinking"><i></i>${esc(MP.ind.msg || 'Prospector escolhendo as indicações…')}</div>`;
   if (I.length) {
     const V = (hj.length ? hj : I).slice(0, 3);
@@ -1094,6 +1164,7 @@ function miniMount() {
   if (re) hero.after(MP.mini.el);
   miniAtualizar(re);
   autoInd();
+  autoAgente();
 }
 (function () {                 // depois de cada desenho do Início, recoloca o minimapa abaixo do resumo
   const orig = window.renderHome;
@@ -1258,9 +1329,475 @@ async function comAdd() {
   catch (e) { toast('Não foi possível salvar'); }
 }
 
+/* ---------- novo estabelecimento pelo mapa (botão + ou toque longo no mapa) ---------- */
+function novoIniciar(p, gps) {
+  if (!MP.map) return;
+  fimAjuste(); novoFim(); MP.pxOpen = false; MP.sel = null; MP.com.pick = null;
+  const c = p || MP.map.getCenter();
+  const m = window.L.marker(c, {
+    draggable: true, zIndexOffset: 2000, autoPan: true,
+    icon: window.L.divIcon({ html: '<div class="mpin fix novo"><b>+</b></div>', className: 'mpicon', iconSize: [42, 42], iconAnchor: [21, 51] })
+  }).addTo(MP.map);
+  MP.novo = { m, end: null, endTxt: 'Procurando o endereço…', t: 0 };
+  m.on('dragend', novoEndereco);
+  MP.map.setView(c, Math.max(MP.map.getZoom(), 17));
+  desenhar();
+  novoEndereco();
+  if (gps) novoGps();
+  const w = $m('mpWrap'); if (w && w.getBoundingClientRect().top < 0) w.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function novoGps() {
+  toast('Pegando sua localização…');
+  const p = await getPos();
+  if (!MP.novo) return;
+  if (!p) { toast('Não consegui sua localização. Arraste o pin até o lugar.'); return; }
+  MP.novo.m.setLatLng([p.lat, p.lng]); MP.map.setView([p.lat, p.lng], 18); novoEndereco();
+}
+function novoEndTxt(t) { if (MP.novo && t != null) MP.novo.endTxt = t; const e = $m('mpNvEnd'); if (e && MP.novo) e.textContent = MP.novo.endTxt; }
+function novoEndereco() {
+  if (!MP.novo) return;
+  clearTimeout(MP.novo.t); MP.novo.end = null; novoEndTxt('Procurando o endereço…');
+  MP.novo.t = setTimeout(async () => {
+    const n = MP.novo; if (!n) return;
+    const g = n.m.getLatLng(), o = await ondeFica({ lat: g.lat, lng: g.lng });
+    if (MP.novo !== n) return;
+    const g2 = n.m.getLatLng(); if (g2.lat !== g.lat || g2.lng !== g.lng) return;     // o pin mudou enquanto procurava
+    n.end = o;
+    novoEndTxt(o && (o.rua || o.bairro) ? [[o.rua, o.numero].filter(Boolean).join(', '), o.bairro, o.cidade].filter(Boolean).join(' · ') : 'Não achei o endereço aqui. Você completa depois na ficha.');
+  }, 500);
+}
+function novoFim() {
+  if (!MP.novo) return;
+  try { MP.map.removeLayer(MP.novo.m); } catch (e) {}
+  clearTimeout(MP.novo.t); MP.novo = null;
+}
+function cartaoNovo() {
+  const adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || [])].map(a => String(a || '').trim()).filter(Boolean))];
+  const segs = segGroups().map(([p, t, a]) => `<optgroup label="${esc(t)}">${a.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}</optgroup>`).join('');
+  return `<div class="mph" style="--c:var(--ink)"><span class="mpdot"></span><div class="main"><b>Novo estabelecimento</b><span>Arraste o pin ou toque no mapa no lugar certo</span></div><button type="button" class="mpx" data-mpnvno aria-label="Cancelar">${ic('x', 18)}</button></div>
+    <div class="mpsub" id="mpNvEnd"></div>
+    <div class="mpform">
+      <input type="text" id="mpNvNome" placeholder="Nome do estabelecimento" autocomplete="off" enterkeyhint="next">
+      <select id="mpNvSeg" aria-label="Segmento"><option value="">Segmento</option>${segs}</select>
+      <input type="tel" id="mpNvTel" placeholder="Telefone ou WhatsApp" inputmode="tel" autocomplete="off">
+      <select id="mpNvAdq" aria-label="Maquininha que usa hoje"><option value="">Usa hoje: não sei</option>${adqs.map(a => `<option value="${esc(a)}">Usa hoje: ${esc(a)}</option>`).join('')}</select>
+      <select id="mpNvEtapa" aria-label="Etapa">${ETAPAS.filter(e => e[0] !== 'perdido').map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select>
+      <textarea id="mpNvObs" rows="2" placeholder="Como foi? Ex.: usa Rede, acha a RAV cara, dono volta sexta"></textarea>
+      <label class="k"><input type="checkbox" id="mpNvVis" checked>Estou visitando agora (registra a visita)</label>
+    </div>
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mpnvok>${ic('done', 16)}Salvar no mapa</button><button type="button" class="btn sm" data-mpnvgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpnvno>Cancelar</button></div>`;
+}
+async function novoSalvar() {
+  if (!MP.novo) return;
+  const val = id => (($m(id) || {}).value || '').trim();
+  const nome = val('mpNvNome');
+  if (!nome) { toast('Escreva o nome do estabelecimento'); const e = $m('mpNvNome'); if (e) e.focus(); return; }
+  const g = MP.novo.m.getLatLng(), o = MP.novo.end || {}, obs = val('mpNvObs'), vis = !!($m('mpNvVis') || {}).checked;
+  const n = new Date(), h = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'), d = today();
+  const lat = +g.lat.toFixed(6), lng = +g.lng.toFixed(6);
+  const l = leadBase({ nome, segmento: val('mpNvSeg'), telefone: fmtTel(dig(val('mpNvTel'))), adquirente: val('mpNvAdq'), etapa: val('mpNvEtapa') || 'prospeccao',
+    lat, lng, rua: o.rua || '', numero: o.numero || '', endereco: [o.rua, o.numero].filter(Boolean).join(', '), bairro: o.bairro ? ppBairro(o.bairro) : '',
+    cidade: o.cidade || cidadeTop(), cep: o.cep && o.cep.length === 8 ? cepMask(o.cep) : '', obs,
+    historico: [{ d, t: (vis ? `Visita às ${h} (cadastrado pelo mapa)` : 'Cadastrado pelo mapa') + (obs ? ': ' + obs : '') }],
+    visitas: vis ? [{ d, h, lat, lng }] : [] });
+  const btn = document.querySelector('[data-mpnvok]'); if (btn) btn.disabled = true;
+  try {
+    await store.save(l);
+    novoFim(); MP.on[catDe(l)] = true; MP.rel = ''; MP.soIds = null; MP.sel = l.id;
+    toast(nome + ' salvo no mapa');
+    setTimeout(desenhar, 150);
+  } catch (e) { if (btn) btn.disabled = false; toast('Não foi possível salvar'); }
+}
+
+/* achar o CNPJ de um cliente sem CNPJ (pelo nome, na base da Receita) */
+async function leadCnpj(id) {
+  const l = find(id); if (!l) return;
+  if (!temBase()) { toast('A base da Receita não está disponível agora.'); return; }
+  MP.lc = { id, busy: true }; cartao();
+  try {
+    const cep = dig(l.cep);
+    const rows = await comTempo(VCS.base.buscar({ p_cnaes: null, p_texto: l.nome, p_municipio: pxNorm(cidadeDe(l)) || null, p_bairros: null, p_cep_ref: cep.length === 8 ? cep : null,
+      p_so_tel: false, p_novas_meses: null, p_porte: null, p_excluir: null, p_limite: 8, p_offset: 0 }), 30000, 'base da Receita');
+    const L = (rows || []).map(r => pxItem(r, {})).filter(x => !naCarteira(x.d)).slice(0, 5);
+    MP.lc = L.length ? { id, list: L } : { id, none: true };
+  } catch (e) { MP.lc = null; toast(e && e.passo ? 'A base da Receita demorou demais. Tente de novo.' : 'Não consegui buscar agora.'); }
+  cartao();
+}
+async function leadCnpjPick(i) {
+  const pk = MP.lc, it = pk && pk.list && pk.list[i]; if (!it) return;
+  const j = it.j, pkk = ppPorte(j);
+  const socios = (j.qsa || []).map(q => q.nome_socio ? tcase(q.nome_socio) + (q.qualificacao_socio ? ` — ${q.qualificacao_socio}` : '') : '').filter(Boolean);
+  const cep = ppDig(j.cep), tel = pxTel(j.ddd_telefone_1) || pxTel(j.ddd_telefone_2);
+  MP.lc = null;
+  await patchLead(pk.id, u => {
+    u.cnpj = cnpjMask(it.d); u.razao = tcase(j.razao_social || '');
+    if (!u.socios && socios.length) u.socios = socios.join('\n');
+    if (!u.decisor && socios[0]) u.decisor = socios[0].split(' — ')[0];
+    if (!u.email && j.email) u.email = String(j.email).toLowerCase();
+    if (!u.telefone && tel) u.telefone = fmtTel(tel);
+    if (!u.cep && cep.length === 8) u.cep = cepMask(cep);
+    if (!u.rua && j.logradouro) { u.rua = tcase([j.descricao_tipo_logradouro, j.logradouro].filter(Boolean).join(' ')); u.numero = u.numero || (j.numero && !/^s\/?n$/i.test(j.numero) ? String(j.numero) : ''); u.endereco = u.rua + (u.numero ? ', ' + u.numero : ''); }
+    if (!u.bairro && j.bairro) u.bairro = ppBairro(j.bairro);
+    if (!u.segmento) u.segmento = pxSegDe(j.cnae) || '';
+    u.obs = [u.obs, j.cnae_fiscal_descricao ? 'Atividade (CNAE): ' + j.cnae_fiscal_descricao : '', pkk && PORTE[pkk] ? `Porte: ${PORTE[pkk][0]}, ${PORTE[pkk][1]}` : ''].filter(Boolean).join('\n');
+    return u;
+  }, 'CNPJ salvo na ficha');
+  desenhar();
+}
+
+/* ---------- leitura dos relatórios de visita ---------- */
+const MOT = [
+  ['rav', 'Antecipação / RAV', /antecip|\brav\b|mesmo dia|\bd\s?\+?\s?0\b|receb\w* na hora|receb\w* no dia/i],
+  ['taxa', 'Taxa alta (MDR)', /\btaxas?\b|\bmdr\b|\bcaro\b|cara demais|mais barat|pre[cç]o/i],
+  ['aluguel', 'Aluguel da máquina', /aluguel|mensalidade/i],
+  ['fidelidade', 'Contrato / fidelidade', /fidelidade|contrato|multa/i],
+  ['banco', 'Banco / domicílio', /domic[ií]lio|gerente do banco|conta (?:no|na|do|da) (?:banco|itau|itaú|bb|caixa|bradesco)/i],
+  ['suporte', 'Suporte / atendimento', /suporte|atendimento|assist[eê]ncia|bobina|m[aá]quina (?:quebr|trav)/i],
+  ['decisor', 'Dono / decisor ausente', /dono n[aã]o|decisor|s[oó]cio n[aã]o|n[aã]o estava|voltar outro dia/i],
+  ['interesse', 'Sem interesse', /sem interesse|n[aã]o (?:quis|quer|tem interesse)|satisfeit/i]
+];
+const MOTN = Object.fromEntries(MOT.map(m => [m[0], m[1]]));
+const MOT_PERDA = { 'Taxa / preço': 'taxa', 'Prazo de recebimento': 'rav', 'Contrato ou fidelidade com o atual': 'fidelidade', 'Decisor não aprovou': 'decisor', 'Não quis trocar de maquininha': 'interesse', 'Sem interesse no momento': 'interesse' };
+const ADQ_RX = [['Rede', /\bredecard\b|\brede\s*(?:itau|itaú)\b|(?:usa|usam|com a|na|da|pela|maquininha da|m[aá]quina da|cliente da|trabalha com a)\s+rede\b/i], ['Cielo', /cielo/i], ['Stone', /\bstone\b/i], ['Ton', /\bton\b|\btonzinha/i],
+  ['PagBank', /pag ?bank|pag ?seguro|moderninha/i], ['Mercado Pago', /mercado ?pago/i], ['SumUp', /sum ?up/i], ['InfinitePay', /infinite ?pay|infinitepay/i], ['Safra', /safra ?pay|\bsafra\b/i],
+  ['Getnet', /getnet/i], ['Sicredi', /sicredi/i], ['Vero', /\bvero\b/i], ['C6 Pay', /\bc6\b/i]];
+const AUTO_OBS = /^(Ramo|Atividade \(CNAE\)|Porte|TPV estimado|Potencial \(IA\)|Instagram|Facebook|Indicação de visita|Encontrado no Mapa|Tipo|Horário):?/i;
+const RKEY = 'vc-mapa-rel-v1';
+let REL = {};
+try { REL = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch (e) { REL = {}; }
+const saveREL = () => { try { localStorage.setItem(RKEY, JSON.stringify(REL)); } catch (e) {} };
+const hs = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h.toString(36); };
+function relTexto(l) {
+  const H = (l.historico || []).map(h => String(h && h.t || '').trim()).filter(t => t && !/^Check-in de visita às/i.test(t) && !/^Proposta montada/i.test(t)).slice(-6);
+  const obs = String(l.obs || '').split('\n').map(s => s.trim()).filter(s => s && !AUTO_OBS.test(s)).join(' ').slice(0, 400);
+  return [l.motivoPerda ? 'Motivo da perda: ' + l.motivoPerda : '', l.concorrente ? 'Concorrente citado: ' + l.concorrente : '', obs, ...H].filter(Boolean).join('\n');
+}
+const RXM = new Map();
+function relRegex(l, txt, h) {
+  const k = l.id + '|' + h; if (RXM.has(k)) return RXM.get(k);
+  const sem = txt.replace(/^Concorrente citado: .*$/m, '');
+  let adq = ''; for (const [n, rx] of ADQ_RX) if (rx.test(sem)) { adq = n; break; }
+  const mot = MOT.filter(m => m[2].test(sem.replace(/^Motivo da perda: .*$/m, ''))).map(m => m[0]);
+  if (MOT_PERDA[l.motivoPerda]) mot.push(MOT_PERDA[l.motivoPerda]);
+  const tx = (sem.match(/(?:rav|antecipa\w*|taxa|mdr|cr[eé]dito|d[eé]bito|d\s?\+?\s?0)[^.\n%]{0,25}?\d+(?:[.,]\d+)?\s*%/i) || [])[0] || '';
+  const r = { adq, motivos: [...new Set(mot)], taxa: tx.slice(0, 50) };
+  RXM.set(k, r); return r;
+}
+function relDe(l) {
+  const txt = relTexto(l);
+  if (!txt && !(l.adquirente || '').trim()) return null;
+  const h = hs(txt), c = REL[l.id], ok = c && c.h === h && c.ia;
+  const r = ok ? c : relRegex(l, txt, h);
+  return { adq: (l.adquirente || '').trim() || r.adq || '', motivos: r.motivos || [], taxa: r.taxa || '', resumo: ok ? c.resumo || '' : '', ia: !!ok };
+}
+function relPendentes() {
+  return (state.leads || []).map(l => ({ l, t: relTexto(l) })).filter(o => o.t.length >= 12 && !(REL[o.l.id] && REL[o.l.id].h === hs(o.t) && REL[o.l.id].ia));
+}
+async function relIA(manual) {
+  const S = IA(); if (!S || MP.rel2.busy) return;
+  const P = relPendentes().slice(0, 75);
+  if (!P.length) { if (manual) toast('Os relatórios já estão lidos'); return; }
+  const adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || []), ...ADQ_RX.map(a => a[0])])];
+  MP.rel2 = { busy: true, n: P.length }; if (MP.pxOpen) cartao(); miniAtualizar();
+  try {
+    for (let i = 0; i < P.length; i += 25) {
+      const B = P.slice(i, i + 25);
+      const prompt = `Você lê os relatórios de visita de ${userName()}, vendedor de maquininha da Getnet, e organiza cada cliente para o mapa.
+Clientes (JSON):
+${JSON.stringify(B.map(o => ({ id: o.l.id, nome: o.l.nome, etapa: stageName(o.l.etapa), adquirenteCadastrada: o.l.adquirente || '', relatos: o.t.split('\n') })))}
+
+Para cada cliente responda:
+- "adq": a adquirente/maquininha que o cliente usa hoje, uma destas: ${adqs.join(', ')}; ou "" se o relato não disser. Só ponha "Rede" quando for a adquirente Rede (Itaú), não "rede de lojas" nem "rede social". "Concorrente citado" é quem fez proposta, não a que ele usa.
+- "motivos": lista com os códigos do que travou ou preocupa o cliente: rav (antecipação, receber no mesmo dia, RAV), taxa (taxa/MDR alta, preço), aluguel, fidelidade (contrato, multa), banco (domicílio bancário, gerente do banco), suporte, decisor (dono ausente, sócio decide), interesse (não quer trocar). Lista vazia se não houver.
+- "taxa": taxa ou condição que o cliente citou, ex.: "RAV 1,9% na Rede", até 8 palavras, ou "".
+- "resumo": até 15 palavras: o que aconteceu e o próximo passo.
+Responda só com JSON: {"itens":[{"id":"","adq":"","motivos":[],"taxa":"","resumo":""}]}`;
+      const r = await comTempo(S.json(prompt, { modelTier: 'default', maxTokens: 4000 }), 120000, 'IA');
+      const T = v => String(v == null ? '' : v).trim();
+      const by = new Map(B.map(o => [o.l.id, o]));
+      (Array.isArray(r && r.itens) ? r.itens : []).forEach(o => {
+        const b = by.get(T(o.id)); if (!b) return;
+        const adq = adqs.find(a => a.toLowerCase() === T(o.adq).toLowerCase()) || '';
+        const mot = (Array.isArray(o.motivos) ? o.motivos : []).map(m => T(m).toLowerCase()).filter(m => MOTN[m]);
+        if (MOT_PERDA[b.l.motivoPerda] && !mot.includes(MOT_PERDA[b.l.motivoPerda])) mot.push(MOT_PERDA[b.l.motivoPerda]);
+        REL[b.l.id] = { h: hs(b.t), ia: true, adq, motivos: [...new Set(mot)], taxa: T(o.taxa).slice(0, 60), resumo: T(o.resumo).slice(0, 140) };
+      });
+      saveREL(); refresh();
+    }
+  } catch (e) { if (manual) toast('Não consegui ler os relatórios agora.'); }
+  MP.rel2 = { busy: false }; refresh(); miniAtualizar(); if (MP.pxOpen) cartao();
+}
+function relOpcoes() {
+  const A = {}, Mo = {};
+  (state.leads || []).forEach(l => { const r = relDe(l); if (!r) return; if (r.adq) A[r.adq] = (A[r.adq] || 0) + 1; r.motivos.forEach(m => { Mo[m] = (Mo[m] || 0) + 1; }); });
+  return { A: Object.entries(A).sort((a, b) => b[1] - a[1]), Mo: MOT.filter(m => Mo[m[0]]).map(m => [m[0], m[1], Mo[m[0]]]) };
+}
+function relPassa(l) {
+  if (!MP.rel) return true;
+  const r = relDe(l); if (!r) return false;
+  const v = MP.rel.slice(2);
+  return MP.rel[0] === 'a' ? r.adq === v : r.motivos.includes(v);
+}
+function insights() {
+  const A = {}, Mo = {}, T = [];
+  (state.leads || []).forEach(l => {
+    const r = relDe(l); if (!r) return;
+    if (r.adq) A[r.adq] = (A[r.adq] || 0) + 1;
+    r.motivos.forEach(m => { const o = Mo[MOTN[m]] = Mo[MOTN[m]] || { clientes: 0, perdidos: 0, adquirentes: {} }; o.clientes++; if (l.etapa === 'perdido') o.perdidos++; if (r.adq) o.adquirentes[r.adq] = (o.adquirentes[r.adq] || 0) + 1; });
+    if (r.taxa) T.push((r.adq && !r.taxa.toLowerCase().includes(r.adq.toLowerCase()) ? r.adq + ': ' : '') + r.taxa);
+  });
+  return { maquininhaQueUsamHoje: A, motivosEObjecoes: Mo, taxasCitadas: T.slice(0, 10) };
+}
+function insightsTxt() {
+  const I = insights();
+  if (!Object.keys(I.maquininhaQueUsamHoje).length && !Object.keys(I.motivosEObjecoes).length) return '';
+  return `O QUE OS RELATÓRIOS DE VISITA DELE MOSTRAM (use para escolher e para a mensagem; ex.: se muitos travam na antecipação, destaque o Receba Já e a taxa de antecipação; se muitos usam uma adquirente, compare com ela sem inventar a taxa dela):
+${JSON.stringify(I)}`;
+}
+
+/* ---------- Agente do mapa: plano do dia a partir dos relatórios ---------- */
+const PKEY = 'vc-mapa-plano-v1';
+try { const o = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (o && o.data) MP.plano = { busy: false, data: o.data, acoes: o.acoes || [] }; } catch (e) {}
+async function gerarPlano(manual) {
+  const S = IA(); if (!S) { if (manual) toast('A IA ainda não está configurada no Supabase.'); return; }
+  if (MP.plano.busy) return;
+  MP.plano = { ...MP.plano, busy: true }; miniAtualizar(); if (MP.pxOpen) cartao();
+  const t = today(), dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  try {
+    const C = (state.leads || []).filter(l => l.etapa !== 'fechado').map(l => {
+      const r = relDe(l) || { adq: '', motivos: [], taxa: '', resumo: '' }, vi = visita(l);
+      return { id: l.id, nome: l.nome, bairro: l.bairro || '', segmento: segName(l.segmento) || '', etapa: stageName(l.etapa), adquirente: r.adq, motivos: r.motivos.map(m => MOTN[m]),
+        taxaCitada: r.taxa, resumo: r.resumo, tpv: +l.tpv || 0, ultimaVisita: vi.last || '', proximoContato: l.proxData || '', _p: (r.motivos.length ? 2 : 0) + (r.adq ? 1 : 0) + (l.etapa === 'perdido' ? 1 : 0) };
+    }).sort((a, b) => b._p - a._p).slice(0, 60).map(({ _p, ...o }) => o);
+    const I = indicacoes().slice(0, 10).map(i => ({ nome: i.nome, ramo: i.ramo, tpv: i.tpv, bairro: i.bairro }));
+    const prompt = `Você é o Agente do Mapa de ${userName()}, vendedor de campo da Getnet (maquininha Get Smart) em Campina Grande (PB). Hoje é ${dias[new Date(t + 'T12:00').getDay()]}, ${t}.
+Ele escreve relatórios das visitas. Use o que os relatórios mostram para montar o plano de prospecção de hoje no mapa.
+
+Tabela Getnet (Receba Já D2):
+${agOfferTxt()}
+${AG_REGRAS}
+
+${insightsTxt()}
+
+Clientes em aberto e perdidos (JSON):
+${JSON.stringify(C)}
+
+Indicações de visita de hoje do Prospector: ${JSON.stringify(I)}
+
+Dê de 3 a 4 ações práticas para hoje, do tipo: recuperar clientes que travaram na antecipação/RAV levando o Receba Já; visitar quem usa uma adquirente específica e reclamou de taxa; voltar em quem pediu retorno ou estava sem o dono; aproveitar as indicações perto desses clientes. Use só o que está nos dados; não invente taxa da concorrência nem condição fora da tabela.
+Para cada ação: "titulo" (até 8 palavras), "texto" (até 30 palavras: o que fazer e o argumento), "filtro" ("a:" + nome da adquirente, ou "m:" + código entre rav, taxa, aluguel, fidelidade, banco, suporte, decisor, interesse; ou "" se não couber), "ids" (até 8 ids dos clientes citados).
+Responda só com JSON: {"acoes":[{"titulo":"","texto":"","filtro":"","ids":[]}]}`;
+    const r = await comTempo(S.json(prompt, { modelTier: 'default', maxTokens: 2500 }), 120000, 'IA');
+    const T = v => String(v == null ? '' : v).trim(), ids = new Set((state.leads || []).map(l => l.id));
+    const A = (Array.isArray(r && r.acoes) ? r.acoes : []).slice(0, 4).map(a => {
+      const f = T(a.filtro);
+      return { titulo: T(a.titulo).slice(0, 80), texto: T(a.texto).slice(0, 240), filtro: /^a:.+/.test(f) || /^m:(rav|taxa|aluguel|fidelidade|banco|suporte|decisor|interesse)$/.test(f) ? f : '',
+        ids: (Array.isArray(a.ids) ? a.ids : []).map(T).filter(i => ids.has(i)).slice(0, 8) };
+    }).filter(a => a.titulo);
+    MP.plano = { busy: false, data: t, acoes: A };
+    try { localStorage.setItem(PKEY, JSON.stringify({ data: t, acoes: A })); } catch (e) {}
+  } catch (e) { MP.plano = { ...MP.plano, busy: false }; if (manual) toast('O agente não conseguiu montar o plano agora. Tente de novo.'); }
+  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+}
+function autoAgente() {
+  if (MP.agTentou || !IA() || !state.ready || state.local) return;
+  const w = new Date(today() + 'T12:00').getDay();
+  if (w === 0 || w === 6 || MP.plano.data === today()) return;
+  if ((state.leads || []).length < 3) return;
+  MP.agTentou = true;
+  setTimeout(async () => { await relIA(false); await gerarPlano(false); }, 7000);
+}
+function planoHtml(noMapa) {
+  const P = MP.plano, A = P.data === today() ? P.acoes || [] : [];
+  if (!A.length && !P.busy && !MP.rel2.busy && !noMapa) return '';
+  let h = `<div class="${noMapa ? 'mpsec' : 'card'}"><div class="card-h"><h2>${ic('spark', 18)}Agente do mapa · hoje</h2>${!P.busy && !MP.rel2.busy ? `<button type="button" class="lnk" data-mpplanogo>${A.length ? 'Refazer' : 'Montar plano'}</button>` : ''}</div>`;
+  if (MP.rel2.busy) h += `<div class="thinking"><i></i>Lendo ${MP.rel2.n || ''} relatórios de visita…</div>`;
+  else if (P.busy) h += `<div class="thinking"><i></i>Montando o plano de hoje com base nos seus relatórios…</div>`;
+  if (A.length) h += `<div class="mpplano">${A.map((a, i) => `<button type="button" class="mpacao" data-mpacao="${i}"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span>${a.filtro || a.ids.length ? `<em>Ver no mapa ›</em>` : ''}</button>`).join('')}</div>`;
+  else if (noMapa && !P.busy && !MP.rel2.busy) h += `<div class="mpsub">O agente lê o que você escreve nos relatórios (quem usa Rede, quem travou na RAV ou na taxa…) e monta as ações do dia. Roda sozinho uma vez por dia útil.</div>`;
+  return h + '</div>';
+}
+function aplicarAcao(i, abrir) {
+  const a = (MP.plano.acoes || [])[i]; if (!a) return;
+  MP.rel = a.filtro && !a.ids.length ? a.filtro : '';
+  MP.soIds = a.ids.length ? { ids: new Set(a.ids), titulo: a.titulo } : null;
+  MP.on = { ind: true, pot: true, neg: true, fech: true, perd: true, sug: true }; MP.per = 'tudo'; MP.seg = '';
+  MP.pxOpen = false; MP.sel = null; MP.fitted = false;
+  if (abrir) go('mapa'); else { desenhar(); verTodos(true); }
+}
+
+/* ---------- proposta e comparação no pin (hoje x concorrente x Getnet), salva na ficha ---------- */
+const pnum = v => { const x = parseFloat(String(v == null ? '' : v).replace(/\s/g, '').replace('%', '').replace(',', '.')); return isFinite(x) ? x : null; };
+function preal(v) {           // R$ digitado: "30.000", "30000", "1.234,56"
+  let s = String(v == null ? '' : v).replace(/[^\d,.]/g, '');
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, '');
+  return +s || 0;
+}
+const real = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const pct = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+const MDR0 = () => ({ deb: '', av: '', p6: '', p12: '' });
+const sv = v => v == null || v === '' ? '' : String(v).replace('.', ',');
+function ofertaGN(S, tpv) {
+  if (S.offer) { const o = GN.offers.find(x => x.id === S.offer); if (o) return o; }
+  return GN.offers.find(x => x.id === (tpv < 30000 ? 'pj10' : tpv < 40000 ? 'pj30' : tpv < 60000 ? 'pj40' : 'pj60')) || GN.offers[0];
+}
+function taxaLado(S, m, tpv, set) {
+  if (S.modo === 'gn') return gnRate(ofertaGN(S, tpv), set || S.set || 'promo', m);
+  const n = m === 'deb' ? 0 : +m;
+  const base = m === 'deb' ? pnum(S.mdr.deb) : n === 1 ? pnum(S.mdr.av) : n <= 6 ? pnum(S.mdr.p6) : (pnum(S.mdr.p12) != null ? pnum(S.mdr.p12) : pnum(S.mdr.p6));
+  if (base == null) return null;
+  const rav = pnum(S.rav); if (m === 'deb' || !S.ant || !rav) return base;
+  return +((1 - (1 - base / 100) * (1 - rav / 100 * (n + 1) / 2)) * 100).toFixed(2);
+}
+function calcLado(S, D, set) {
+  const tpv = preal(D.tpv), np = String(D.np || '3');
+  const sh = [['deb', pnum(D.mix.deb) || 0], ['1', pnum(D.mix.av) || 0], [np, pnum(D.mix.parc) || 0]].filter(x => x[1] > 0);
+  const r = { deb: taxaLado(S, 'deb', tpv, set), av: taxaLado(S, '1', tpv, set), parc: taxaLado(S, np, tpv, set) };
+  let w = 0, s = 0; const miss = [];
+  sh.forEach(([m, x]) => { const t = taxaLado(S, m, tpv, set); if (t == null) miss.push(m); else { w += x * t; s += x; } });
+  if (!s) return { vazio: true, r };
+  const p = w / s, alug = preal(S.alug), taxa = tpv * p / 100;
+  return { p, taxa, alug, total: taxa + alug, r, miss, tpv };
+}
+function pzIni(l) {
+  if (l.propMapa) { const o = JSON.parse(JSON.stringify(l.propMapa)); delete o.v; delete o.ts; return o; }
+  const T = l.taxas || {}, fin = t => t ? { deb: sv(t.deb), av: sv(t['1']), p6: sv(t['6'] != null ? t['6'] : t['3'] != null ? t['3'] : t['2']), p12: sv(t['12'] != null ? t['12'] : t['10']) } : MDR0();
+  const mx = l.mix || {}, tot = MODS.reduce((a, [m]) => a + (+mx[m] || 0), 0);
+  let mix = { deb: '30', av: '40', parc: '30' }, np = '3';
+  if (tot > 0) { let pr = 0, bv = -1; MODS.forEach(([m]) => { if (m !== 'deb' && m !== '1') { const v = +mx[m] || 0; pr += v; if (v > bv) { bv = v; np = m; } } }); mix = { deb: String(+mx.deb || 0), av: String(+mx['1'] || 0), parc: String(pr) }; }
+  const temProp = T.prop && Object.values(T.prop).some(v => v != null && v !== '');
+  return { cli: { adq: l.adquirente || '', mdr: fin(T.atual), rav: '', ant: false, alug: '' }, conc: { nome: l.concorrente || '', mdr: fin(T.conc), rav: '', ant: false, alug: '' },
+    our: { modo: temProp ? 'mdr' : 'gn', offer: '', set: 'promo', mdr: fin(T.prop), rav: '', ant: false, alug: '0' }, tpv: l.tpv ? String(l.tpv) : '', mix, np };
+}
+function pzAbrir(id) {
+  const l = find(id); if (!l) return;
+  MP.pz = { id, D: pzIni(l), mud: false };
+  estilos();
+  let el = $m('mpPz');
+  if (!el) { el = document.createElement('div'); el.id = 'mpPz'; el.className = 'mppz'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="mppz-in"><div class="mppz-h"><button type="button" class="iconbtn2" data-mppzx aria-label="Fechar">${ic('left', 22)}</button><div class="main"><b>Proposta e comparação</b><span>${esc(l.nome)}${l.bairro ? ' · ' + esc(l.bairro) : ''}</span></div></div>
+    <div class="mppz-b" id="mpPzB"></div>
+    <div class="mppz-f"><button type="button" class="btn primary" data-mppzsave>${ic('done', 18)}Salvar na ficha</button><button type="button" class="btn" data-mppzshow>Apresentar</button><button type="button" class="btn" data-mppzia>${ic('spark', 16)}Proposta com IA</button><button type="button" class="btn" data-mppzcopy>Copiar resumo</button></div></div>`;
+  pzCorpo();
+  document.body.style.overflow = 'hidden';
+}
+function pzFechar(perguntar) {
+  if (perguntar && MP.pz && MP.pz.mud && !confirm('Sair sem salvar a proposta?')) return;
+  const el = $m('mpPz'); if (el) el.hidden = true;
+  document.body.style.overflow = '';
+  MP.pz = null;
+}
+function pzCorpo() {
+  const P = MP.pz; if (!P) return;
+  const D = P.D, adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || []), D.cli.adq, D.conc.nome].map(a => String(a || '').trim()).filter(Boolean))];
+  const inp = (path, label, val, ph, cls) => `<label class="field${cls ? ' ' + cls : ''}"><span>${label}</span><input inputmode="decimal" data-mpz="${path}" value="${esc(val == null ? '' : val)}" placeholder="${ph || '%'}"></label>`;
+  const mdr = (k, S) => `<div class="cpgrid">${inp(k + '.mdr.deb', 'MDR débito', S.mdr.deb)}${inp(k + '.mdr.av', 'MDR crédito à vista', S.mdr.av)}${inp(k + '.mdr.p6', 'MDR 2x a 6x', S.mdr.p6)}${inp(k + '.mdr.p12', 'MDR 7x a 12x', S.mdr.p12, 'igual 2–6x')}${inp(k + '.rav', 'RAV (% ao mês)', S.rav)}${inp(k + '.alug', 'Aluguel (R$/mês)', S.alug, 'R$')}</div>
+    <label class="keep"><input type="checkbox" data-mpz="${k}.ant" ${S.ant ? 'checked' : ''}>Recebe antecipado (aplica a RAV)</label>`;
+  const sel = (path, lab, v) => `<label class="field"><span>${lab}</span><select data-mpz="${path}"><option value="">Não sei</option>${adqs.map(a => `<option ${a === v ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>`;
+  const o = ofertaGN(D.our, preal(D.tpv));
+  let h = `<div class="cpside" style="border-top:0;padding-top:0"><div class="cphead"><h3>Volume do cliente</h3></div>
+    <div class="cpgrid"><label class="field" style="grid-column:1/-1"><span>TPV mensal (R$)</span><input inputmode="decimal" data-mpz="tpv" value="${esc(D.tpv)}" placeholder="Ex.: 30000"></label>
+    ${inp('mix.deb', 'Débito %', D.mix.deb, '%')}${inp('mix.av', 'À vista %', D.mix.av, '%')}${inp('mix.parc', 'Parcelado %', D.mix.parc, '%')}
+    <label class="field"><span>Parcelas mais comuns</span><select data-mpz="np">${Array.from({ length: 11 }, (_, i) => String(i + 2)).map(n => `<option ${n === String(D.np) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
+    <div class="cpside"><div class="cphead"><h3>Cliente hoje</h3></div>${sel('cli.adq', 'Maquininha que usa hoje', D.cli.adq)}${mdr('cli', D.cli)}
+      <div class="hint">Se você só tem a taxa final do extrato (já com antecipação), coloque no MDR e deixe "Recebe antecipado" desmarcado.</div></div>
+    <div class="cpside"><div class="cphead"><h3>Proposta do concorrente</h3></div>${sel('conc.nome', 'Concorrente', D.conc.nome)}${mdr('conc', D.conc)}</div>
+    <div class="cpside"><div class="cphead"><h3>Nossa proposta (Getnet)</h3><div class="seg"><button type="button" data-mppzmode="gn" aria-pressed="${D.our.modo === 'gn'}">Tabela Getnet</button><button type="button" data-mppzmode="mdr" aria-pressed="${D.our.modo === 'mdr'}">Taxa negociada</button></div></div>`;
+  if (D.our.modo === 'gn') h += `<label class="field"><span>Oferta</span><select data-mpz="our.offer"><option value="">Pela faixa do TPV (${esc(o.tipo + ' ' + o.name)})</option>${GN.offers.map(x => `<option value="${x.id}" ${D.our.offer === x.id ? 'selected' : ''}>${esc(x.tipo + ' ' + x.name)}</option>`).join('')}</select></label>
+    ${o.fixed ? '' : `<div class="seg" style="align-self:flex-start"><button type="button" data-mppzset="promo" aria-pressed="${D.our.set !== 'after'}">Promocional · 6 meses</button><button type="button" data-mppzset="after" aria-pressed="${D.our.set === 'after'}">Após 6 meses</button></div>`}
+    <div class="cpgrid">${inp('our.alug', 'Aluguel (R$/mês)', D.our.alug, 'R$')}</div><div class="hint">Receba Já D2: a taxa da tabela já inclui o recebimento em 2 dias.</div>`;
+  else h += mdr('our', D.our);
+  h += `</div><div class="cpside"><div class="cphead"><h3>Resultado</h3></div><div id="mpPzR"></div></div>`;
+  $m('mpPzB').innerHTML = h;
+  pzRes();
+}
+function pzNomes(D) {
+  const o = ofertaGN(D.our, preal(D.tpv));
+  return { cli: 'Cliente hoje' + (D.cli.adq ? ' · ' + D.cli.adq : ''), conc: 'Concorrente' + (D.conc.nome ? ' · ' + D.conc.nome : ''),
+    our: D.our.modo === 'gn' ? `Getnet ${o.name}${o.fixed ? '' : D.our.set === 'after' ? ' · após 6 meses' : ' · promocional'}` : 'Getnet · negociada' };
+}
+function pzConta(D) {
+  const N = pzNomes(D), C = {};
+  ['cli', 'conc', 'our'].forEach(k => { const c = calcLado(D[k], D); if (!c.vazio) C[k] = c; });
+  const tpv = preal(D.tpv);
+  const eco = k => C[k] && C.our ? C[k].total - C.our.total : null;
+  const depois = D.our.modo === 'gn' && D.our.set !== 'after' && !ofertaGN(D.our, tpv).fixed ? calcLado(D.our, D, 'after') : null;
+  return { N, C, tpv, ecoHoje: eco('cli'), ecoConc: eco('conc'), depois: depois && !depois.vazio ? depois : null };
+}
+function pzRes() {
+  const el = $m('mpPzR'), P = MP.pz; if (!el || !P) return;
+  const D = P.D, R = pzConta(D), K = Object.keys(R.C);
+  if (!R.tpv) { el.innerHTML = '<div class="alert">Coloque o TPV mensal para calcular em reais.</div>'; return; }
+  if (!K.length) { el.innerHTML = '<div class="alert">Preencha as taxas para comparar.</div>'; return; }
+  const ord = K.slice().sort((a, b) => R.C[a].total - R.C[b].total);
+  let h = `<div class="rank">${ord.map((k, i) => { const c = R.C[k], tag = ord.length > 1 ? (i === 0 ? 'mais barata' : i === ord.length - 1 ? 'mais cara' : '') : '';
+    return `<div class="rk ${ord.length > 1 && i === 0 ? 'best' : ord.length > 1 && i === ord.length - 1 ? 'worst' : ''}"><span class="t">${esc(R.N[k])}${tag ? ' · ' + tag : ''}</span><span class="p">${pct(c.p)}</span><span class="c">${real(c.total)} por mês${c.alug ? ` (${real(c.alug)} de aluguel)` : ''}</span></div>`; }).join('')}</div>`;
+  const ln = (v, lab) => v == null ? '' : Math.abs(v) < 1 ? `<div class="eco">${lab}: mesmo custo</div>` : v > 0 ? `<div class="eco">${lab}: economia de ${real(v)} por mês · ${real(v * 12)} por ano</div>` : `<div class="eco neg">${lab}: a nossa fica ${real(-v)} por mês mais cara</div>`;
+  h += ln(R.ecoHoje, 'Getnet x hoje') + ln(R.ecoConc, 'Getnet x concorrente');
+  if (R.depois && R.C.cli) { const v = R.C.cli.total - (R.depois.total); h += `<div class="hint">Depois dos 6 meses: ${pct(R.depois.p)} · ${v >= 0 ? 'economia de ' + real(v) : real(-v) + ' a mais'} por mês contra hoje.</div>`; }
+  const miss = K.filter(k => R.C[k].miss.length);
+  if (miss.length) h += `<div class="hint">Falta taxa de alguma modalidade em: ${miss.map(k => esc(R.N[k])).join(', ')}. Essa parte ficou fora da média.</div>`;
+  const np = String(D.np || '3'), rows = [['deb', 'Débito'], ['av', 'Crédito à vista'], ['parc', 'Crédito ' + np + 'x']];
+  h += `<div class="cmpt"><table><thead><tr><th>Modalidade</th>${K.map(k => `<th>${esc(R.N[k].split(' · ')[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(([m, n]) => {
+    const v = K.map(k => R.C[k].r[m]), def = v.filter(x => x != null), mn = def.length > 1 ? Math.min(...def) : null;
+    return `<tr><td>${n}</td>${v.map(x => `<td class="${x != null && x === mn ? 'min' : ''}">${pct(x)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+  el.innerHTML = h;
+}
+function pzResumoTxt(l, D) {
+  const R = pzConta(D), N = R.N;
+  return [`*Comparação de taxas${l ? ' – ' + l.nome : ''}*`, R.tpv ? `Faturamento: ${real(R.tpv)}/mês` : '',
+    ...['cli', 'conc', 'our'].filter(k => R.C[k]).map(k => `${N[k]}: ${pct(R.C[k].p)} · ${real(R.C[k].total)}/mês`),
+    R.ecoHoje > 0 ? `Economia com a Getnet: ${real(R.ecoHoje)} por mês (${real(R.ecoHoje * 12)} por ano)` : '',
+    R.ecoConc > 0 ? `Contra o concorrente: ${real(R.ecoConc)} por mês a menos` : '',
+    D.our.modo === 'gn' && !ofertaGN(D.our, R.tpv).fixed && D.our.set !== 'after' ? 'Taxa promocional nos primeiros 6 meses.' : ''].filter(Boolean).join('\n');
+}
+async function pzSalvar(quieto) {
+  const P = MP.pz; if (!P) return null;
+  const D = P.D, R = pzConta(D), tpv = preal(D.tpv), np = String(D.np || '3');
+  const lado = S => { const o = {}; MODS.forEach(([m]) => { const t = taxaLado(S, m, tpv); if (t != null) o[m] = t; }); return Object.keys(o).length ? o : null; };
+  let salvo = null;
+  try {
+    await patchLead(P.id, u => {
+      u.propMapa = { v: 1, ts: Date.now(), ...JSON.parse(JSON.stringify(D)) };
+      if (tpv) u.tpv = tpv;
+      const mx = {}; MODS.forEach(([m]) => { mx[m] = 0; }); mx.deb = pnum(D.mix.deb) || 0; mx['1'] = pnum(D.mix.av) || 0; mx[np] = pnum(D.mix.parc) || 0; u.mix = mx;
+      u.taxas = u.taxas || {};
+      [['atual', D.cli], ['conc', D.conc], ['prop', D.our]].forEach(([k, S]) => { const t = lado(S); if (t) u.taxas[k] = t; });
+      if (D.cli.adq) u.adquirente = D.cli.adq;
+      if (D.conc.nome) u.concorrente = D.conc.nome;
+      const e = R.ecoHoje != null && R.ecoHoje > 0 ? `: economia de ${real(R.ecoHoje)} por mês` : R.ecoConc != null && R.ecoConc > 0 ? `: ${real(R.ecoConc)} por mês abaixo do concorrente` : '';
+      u.historico = [...(u.historico || []), { d: today(), t: 'Proposta e comparação salvas pelo mapa' + e }].slice(-40);
+      salvo = u; return u;
+    }, quieto ? undefined : 'Proposta salva na ficha');
+    if (MP.pz) MP.pz.mud = false;
+  } catch (e) { toast('Não foi possível salvar'); return null; }
+  refresh();
+  return salvo;
+}
+function pzResumoPin(l) {      // linha do cartão do pin
+  const D = l.propMapa; if (!D) return '';
+  const R = pzConta(D); if (!R.C.our) return '';
+  const it = [`Getnet ${pct(R.C.our.p)}`, R.C.cli ? `hoje ${pct(R.C.cli.p)}` : '', R.C.conc ? `${esc(D.conc.nome || 'concorrente')} ${pct(R.C.conc.p)}` : ''].filter(Boolean).join(' · ');
+  const e = R.ecoHoje > 0 ? ` → economia de ${real(R.ecoHoje)}/mês` : '';
+  return `<div class="mprel">${ic('spark', 14)}<span><b>Proposta (${new Date(D.ts || Date.now()).toLocaleDateString('pt-BR')}):</b> ${it}${e}</span></div>`;
+}
+async function pzApresentar(ia) {
+  const P = MP.pz; if (!P) return;
+  const l = await pzSalvar(true); if (!l) return;
+  const oid = P.D.our.modo === 'gn' ? ofertaGN(P.D.our, preal(P.D.tpv)).id : '';
+  pzFechar(false);
+  const base = { ...pzFromLead(l), offer: oid };
+  if (ia) { pzOpen(l.id, base); return; }
+  const usarIA = l.proposta && l.proposta.ts && l.proposta.ts > (l.propMapa && l.propMapa.ts || 0) - 1;
+  const inp = usarIA ? l.proposta.inp : base;
+  try { PZ.inp = JSON.parse(JSON.stringify(inp)); } catch (e) {}
+  pzShow(inp, usarIA ? l.proposta.ia : null, l.id);
+}
+
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -1283,12 +1820,38 @@ document.addEventListener('click', e => {
   else if (d.mpcadd !== undefined) comAdd();
   else if (d.mpindgo !== undefined) gerarInd(true);
   else if (d.mpagtodas !== undefined) agendarTodas();
-  else if (d.mpind) { MP.on.ind = true; MP.per = 'tudo'; MP.seg = ''; MP.pxOpen = false; MP.foco = d.mpind; MP.sel = d.mpind; go('mapa'); }
+  else if (d.mpind) { MP.rel = ''; MP.soIds = null; MP.on.ind = true; MP.per = 'tudo'; MP.seg = ''; MP.pxOpen = false; MP.foco = d.mpind; MP.sel = d.mpind; go('mapa'); }
+  else if (d.mpnvok !== undefined) novoSalvar();
+  else if (d.mpnvno !== undefined) { novoFim(); desenhar(); }
+  else if (d.mpnvgps !== undefined) novoGps();
+  else if (d.mplcnpj) leadCnpj(d.mplcnpj);
+  else if (d.mplcpick !== undefined) leadCnpjPick(+d.mplcpick);
+  else if (d.mpreladq) { const r = relDe(find(d.mpreladq) || {}); if (r && r.adq) patchLead(d.mpreladq, u => { u.adquirente = r.adq; return u; }, 'Adquirente salva na ficha'); }
+  else if (d.mpplanogo !== undefined) (async () => { await relIA(false); await gerarPlano(true); })();
+  else if (d.mpacao !== undefined) aplicarAcao(+d.mpacao, !b.closest('#v_mapa'));
+  else if (d.mpsoids !== undefined) { MP.soIds = null; desenhar(); verTodos(true); }
+  else if (d.mppz) pzAbrir(d.mppz);
+  else if (d.mppzx !== undefined) pzFechar(true);
+  else if (d.mppzsave !== undefined) pzSalvar(false);
+  else if (d.mppzshow !== undefined) pzApresentar(false);
+  else if (d.mppzia !== undefined) pzApresentar(true);
+  else if (d.mppzcopy !== undefined) { const l = MP.pz && find(MP.pz.id); if (MP.pz) navigator.clipboard.writeText(pzResumoTxt(l, MP.pz.D)).then(() => toast('Resumo copiado. Cole no WhatsApp.'), () => toast('Não consegui copiar')); }
+  else if (d.mppzmode && MP.pz) { MP.pz.D.our.modo = d.mppzmode; MP.pz.mud = true; pzCorpo(); }
+  else if (d.mppzset && MP.pz) { MP.pz.D.our.set = d.mppzset; MP.pz.mud = true; pzCorpo(); }
   else if (d.mpfix) ajustar(d.mpfix);
   else if (d.mpver) { try { closeSheet('sDetail'); } catch (err) {} window.mpFoco(d.mpver); go('mapa'); }
 });
+function pzSetCampo(t) {
+  const P = MP.pz; if (!P || !t.dataset.mpz) return false;
+  const k = t.dataset.mpz.split('.'); let o = P.D;
+  for (let i = 0; i < k.length - 1; i++) { o[k[i]] = o[k[i]] || {}; o = o[k[i]]; }
+  o[k[k.length - 1]] = t.type === 'checkbox' ? t.checked : t.value;
+  P.mud = true; return true;
+}
+document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.dataset.mpz && t.tagName === 'INPUT' && t.type !== 'checkbox' && pzSetCampo(t)) pzRes(); });
 document.addEventListener('change', e => {
   const t = e.target, id = t && t.id;
+  if (t && t.dataset && t.dataset.mpz && (t.tagName === 'SELECT' || t.type === 'checkbox')) { if (pzSetCampo(t)) { if (t.dataset.mpz === 'our.offer') pzCorpo(); else pzRes(); } return; }
   if (id === 'mpIndFreq') { icfgSet({ freq: t.value }); MP.indTentou = false; cartao(); }
   else if (id === 'mpIndN') icfgSet({ n: +t.value });
   else if (id === 'mpIndAg') icfgSet({ agenda: t.checked });
@@ -1309,6 +1872,7 @@ window.mpOpen = async function () {
   desenhar();
   if (MP.foco) { const id = MP.foco; MP.foco = null; MP.fitted = true; setTimeout(() => { if (MP.pts.has(id)) selecionar(id); else if (!String(id).startsWith('s:')) ajustar(id); }, 80); }
   localizar();
+  if (!MP.relTentou) { MP.relTentou = true; setTimeout(() => relIA(false), 5000); }
   /* sugestões salvas que ainda não ganharam ponto */
   const falta = [...MP.sug.values()].filter(x => (!x.p || x.p.q === 'aprox') && x.geo !== 'miss');
   if (falta.length) geoFila(falta, null);
@@ -1318,7 +1882,7 @@ window.mpFoco = function (id) {          // abre o mapa já no pin do cliente (b
   const l = find(id); if (!l) return;
   const cat = catDe(l);
   MP.on[cat] = true; if (MP.seg && l.segmento !== MP.seg) MP.seg = ''; MP.per = 'tudo';
-  fimAjuste(); MP.pxOpen = false; MP.foco = id; MP.sel = id;
+  fimAjuste(); novoFim(); MP.rel = ''; MP.soIds = null; MP.pxOpen = false; MP.foco = id; MP.sel = id;
 };
 setTimeout(() => { try { if (state.view === 'home') miniMount(); } catch (e) {} }, 0);
 })();
