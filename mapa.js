@@ -56,7 +56,7 @@ const MP = {
   sug: new Map(), desc: new Set(), pxOpen: false, px: { busy: false, rank: false, ia: {}, onde: '', centro: null, passo: '', err: '', parar: false },
   com: { on: false, layer: null, items: new Map(), boxes: [], busy: false, t: 0, pick: null, msg: '' }, cidade: '',
   ind: { busy: false, msg: '', err: '' }, indTentou: false, mini: null, gq: { fila: [], on: false },
-  rel: '', soIds: null, rel2: { busy: false }, plano: { busy: false, data: '', acoes: [] }, lc: null, novo: null, agTentou: false, relTentou: false, pz: null
+  rel: '', soIds: null, rel2: { busy: false }, plano: { busy: false, data: '', acoes: [] }, lc: null, novo: null, agTentou: false, relTentou: false, pz: null, toque: null, tab: 'resumo', tabId: null
 };
 const $m = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -276,6 +276,33 @@ function estilos() {
 .mppz-b{flex:1;overflow:auto;padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px;-webkit-overflow-scrolling:touch}
 .mppz-f{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);background:var(--bg)}
 .mppz-f .btn{flex:1 1 auto}
+.mpnovo{position:absolute;right:12px;bottom:26px;z-index:1001;border:0;border-radius:999px;background:#7C3AED;color:#fff;font:700 14px/1 var(--f);padding:12px 16px 12px 12px;display:flex;align-items:center;gap:6px;box-shadow:0 6px 18px rgba(124,58,237,.4);cursor:pointer}
+.mpnovo[hidden]{display:none}
+.mph .main span.mpcnpj{color:var(--muted);font-weight:600;user-select:all}
+.mpinfo{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mpinfo div{background:var(--surface);border-radius:12px;padding:7px 10px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.mpinfo small{font-size:11px;color:var(--muted);font-weight:600}
+.mpinfo strong{font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mpstatus{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--ink2)}
+.mpstatus i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.mptabs{width:100%;margin:2px 0}
+.mptabs button{flex:1}
+.mppl{display:flex;flex-direction:column;gap:6px}
+.mppl div{display:grid;grid-template-columns:1fr auto;gap:0 10px;background:var(--surface);border-radius:12px;padding:8px 11px}
+.mppl div.best{box-shadow:inset 0 0 0 2px #17803D}
+.mppl span{font-size:13px;font-weight:600;color:var(--ink2)}
+.mppl b{font-size:15px;text-align:right}
+.mppl em{grid-column:1/-1;font-style:normal;font-size:12.5px;color:var(--muted)}
+.mpdores{display:flex;flex-wrap:wrap;gap:6px}
+.mpdor{white-space:normal;text-align:left}
+.mpdor.sug{outline:1.5px dashed #7C3AED;outline-offset:-3px}
+.mpdor[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.mpsols{display:flex;flex-direction:column;gap:6px}
+.mpsols div{background:var(--surface);border-radius:12px;padding:8px 11px;display:flex;flex-direction:column;gap:2px}
+.mpsols small{font-size:11.5px;color:var(--muted);font-weight:600}
+.mpsols b{font-size:14px}
+.mpsols span{font-size:12.5px;color:var(--ink2)}
+.mpsols em{font-style:normal;font-size:12.5px;font-weight:700;color:#17803D}
 @media (min-width:721px){.mpwrap{height:calc(100vh - 300px)}}
 `;
   document.head.appendChild(s);
@@ -306,11 +333,13 @@ function montar() {
         <button type="button" id="mpAll" aria-label="Ver todos os pins" title="Ver todos">${ic('users', 21)}</button>
       </div>
       <div class="mpcard" id="mpCard" hidden></div>
+      <button type="button" class="mpnovo" id="mpNovoPill">${ic('plus', 18)}Novo estabelecimento</button>
     </div>
     <div id="mpSem"></div>`;
   $m('mpPer').addEventListener('change', e => { MP.per = e.target.value; desenhar(); });
   $m('mpSeg').addEventListener('change', e => { MP.seg = e.target.value; desenhar(); });
   $m('mpRel').addEventListener('change', e => { MP.rel = e.target.value; MP.soIds = null; MP.sel = null; desenhar(); verTodos(true); });
+  $m('mpNovoPill').addEventListener('click', () => novoIniciar(null, true));
   $m('mpNovo').addEventListener('click', () => { if (MP.novo) { MP.novo.m.setLatLng(MP.map.getCenter()); novoEndereco(); } else novoIniciar(null, true); });
   $m('mpMe').addEventListener('click', pertoDeMim);
   $m('mpAll').addEventListener('click', () => verTodos(true));
@@ -362,7 +391,9 @@ async function iniciarMapa() {
     if (MP.fix) { MP.fix.m.setLatLng(e.latlng); return; }
     if (MP.novo) { MP.novo.m.setLatLng(e.latlng); novoEndereco(); return; }
     if (MP.pxOpen) return;
-    if (MP.sel) { MP.sel = null; MP.com.pick = null; desenhar(); }
+    if (MP.toque) { toqueFim(); cartao(); return; }
+    if (MP.sel) { MP.sel = null; MP.com.pick = null; desenhar(); return; }
+    toqueIniciar(e.latlng);        /* toque no mapa vazio: oferece criar um estabelecimento ali */
   });
   MP.map.on('contextmenu', e => { if (MP.fix) return; if (MP.novo) { MP.novo.m.setLatLng(e.latlng); novoEndereco(); return; } novoIniciar(e.latlng, false); });   /* toque longo: novo estabelecimento ali */
   MP.map.on('zoomend', rotulos);
@@ -495,6 +526,7 @@ function centrar(p) {
 }
 function selecionar(id) {
   if (MP.fix || MP.novo) return;
+  toqueFim();
   MP.pxOpen = false; MP.com.pick = null;
   MP.sel = id; desenhar();
   const v = MP.pts.get(id);
@@ -510,7 +542,8 @@ function cartao() {
     MP.px.termo = $m('mpPxTermo').value; MP.px.seg = ($m('mpPxSeg') || {}).value || MP.px.seg;
     MP.px.tel = !!($m('mpPxTel') || {}).checked; MP.px.novas = !!($m('mpPxNovas') || {}).checked;
   }
-  const show = (h, modo) => { el.hidden = false; el.innerHTML = h; el.dataset.modo = modo || ''; };
+  const show = (h, modo) => { el.hidden = false; el.innerHTML = h; el.dataset.modo = modo || ''; pilula(false); };
+  const pilula = v => { const b = $m('mpNovoPill'); if (b) b.hidden = !v; };
   if (MP.novo) {                  // formulário do novo estabelecimento: não redesenha para não apagar o que foi digitado
     if (el.dataset.modo !== 'novo' || el.hidden) show(cartaoNovo(), 'novo');
     novoEndTxt();
@@ -523,44 +556,95 @@ function cartao() {
       <div class="mpacts"><button type="button" class="btn sm primary" data-mpfixok>${ic('done', 16)}Salvar ponto</button><button type="button" class="btn sm" data-mpfixgps>${ic('target', 16)}Estou aqui</button><button type="button" class="btn sm" data-mpfixno>Cancelar</button></div>`);
   }
   if (MP.pxOpen) return show(cartaoPx());
+  if (MP.toque && !MP.sel) return show(`<div class="mph" style="--c:#7C3AED"><span class="mpdot"></span><div class="main"><b>Novo estabelecimento aqui?</b><span>Toque em outro lugar do mapa para mudar o ponto</span></div><button type="button" class="mpx" data-mptoque="nao" aria-label="Cancelar">${ic('x', 18)}</button></div>
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mptoque="sim">${ic('plus', 16)}Criar aqui</button><button type="button" class="btn sm" data-mptoque="nao">Cancelar</button></div>`);
   if (MP.sel && String(MP.sel).startsWith('c:')) { const c = MP.com.items.get(MP.sel.slice(2)); if (c) return show(cartaoCom(c)); MP.sel = null; }
   const v = MP.sel && MP.pts.get(MP.sel);
-  if (!v) { el.hidden = true; el.innerHTML = ''; el.dataset.modo = ''; return; }
+  if (!v) { el.hidden = true; el.innerHTML = ''; el.dataset.modo = ''; pilula(true); return; }
   if (v.x.sug) return show(cartaoSug(v.x.s));
-  const { l, vi, cat, p } = v.x, wa = waUrl(l), r = relDe(l), lc = MP.lc && MP.lc.id === l.id ? MP.lc : null;
-  const sub = [segName(l.segmento), l.bairro, l.tpv ? M(l.tpv) + '/mês' : ''].filter(Boolean).map(esc).join(' · ');
+  const { l, vi, cat, p } = v.x;
+  if (MP.tabId !== l.id) { MP.tabId = l.id; MP.tab = 'resumo'; }
+  const r = relDe(l), nd = (l.dores || []).length;
+  const resp = (l.decisor || '').trim() || String(l.socios || '').split('\n')[0].split(' — ')[0].trim() || (l.contato || '').trim();
+  const usa = (l.adquirente || '').trim() || (r && r.adq) || '', conc = (l.concorrente || '').trim();
+  const status = cat === 'fech' || cat === 'perd' || cat === 'ind' ? UM[cat] : UM[cat] + ' · ' + stageName(l.etapa);
+  let h = `<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span class="mpcnpj">${dig(l.cnpj) ? 'CNPJ ' + esc(l.cnpj) : 'Sem CNPJ'}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
+    <div class="mpinfo">
+      <div><small>Responsável</small><strong>${resp ? esc(resp) : '—'}</strong></div>
+      <div><small>TPV</small><strong>${+l.tpv ? real(+l.tpv) + '/mês' : '—'}</strong></div>
+      <div><small>Usa hoje</small><strong>${usa ? esc(usa) : '—'}</strong></div>
+      <div><small>Concorrente</small><strong>${conc ? esc(conc) : '—'}</strong></div>
+    </div>
+    <div class="mpstatus" style="--c:${COR[cat]}"><i></i>${esc(status)}${l.bairro ? ' · ' + esc(l.bairro) : ''}</div>
+    <div class="seg mptabs" role="tablist">${[['resumo', 'Resumo'], ['proposta', 'Proposta'], ['dores', 'Dores' + (nd ? ' (' + nd + ')' : '')]].map(([k, n]) => `<button type="button" role="tab" data-mptab="${k}" aria-pressed="${MP.tab === k}">${n}</button>`).join('')}</div>`;
+  if (MP.tab === 'proposta') h += abaProposta(l);
+  else if (MP.tab === 'dores') h += abaDores(l, r);
+  else h += abaResumo(l, vi, cat, p, r);
+  show(h);
+}
+function abaResumo(l, vi, cat, p, r) {
+  const wa = waUrl(l), lc = MP.lc && MP.lc.id === l.id ? MP.lc : null;
   const vis = vi.last ? `✓ Última visita: ${fmtDate(vi.last)}${vi.n > 1 ? ` · ${vi.n} visitas` : ''}` : 'Ainda sem visita';
   const prox = l.proxData && isOpen(l) ? ` · Próximo contato: ${fmtDate(l.proxData)}${l.proxHora ? ' ' + esc(l.proxHora) : ''}` : '';
   const ap = p.q === 'endereco' ? 'pelo endereço' : p.q === 'bairro' ? 'pelo centro do bairro' : '';
   let rel = '';
-  if (r && (r.adq || r.motivos.length || r.taxa || r.resumo)) {
-    const it = [r.adq ? 'Usa <b>' + esc(r.adq) + '</b>' : '', ...r.motivos.map(m => '<b>' + esc(MOTN[m]) + '</b>'), r.taxa ? esc(r.taxa) : ''].filter(Boolean).join(' · ');
+  if (r && (r.motivos.length || r.taxa || r.resumo)) {
+    const it = [...r.motivos.map(m => '<b>' + esc(MOTN[m]) + '</b>'), r.taxa ? esc(r.taxa) : ''].filter(Boolean).join(' · ');
     rel = `<div class="mprel">${ic('edit', 14)}<span><b>Do relatório:</b> ${it}${r.resumo ? (it ? '<br>' : '') + esc(r.resumo) : ''}</span></div>`;
   }
   let cn = '';
   if (lc && lc.busy) cn = `<div class="thinking"><i></i>Procurando ${esc(l.nome)} na base da Receita…</div>`;
   else if (lc && lc.list) cn = `<div class="mpsub"><b>É alguma destas empresas?</b></div><div class="mpopt">${lc.list.map((x, i) => `<button type="button" data-mplcpick="${i}"><b>${esc(nomeJ(x.j))}</b><span>${esc(ppAddr(x.j))} · CNPJ ${cnpjMask(x.d)}</span></button>`).join('')}</div>`;
   else if (lc && lc.none) cn = `<div class="mpwarn">Não achei "${esc(l.nome)}" na base da Receita. Pode estar com outro nome lá, ou ser informal. Dá para pôr o CNPJ na ficha.</div>`;
-  show(`<div class="mph" style="--c:${COR[cat]}"><span class="mpdot"></span><div class="main"><b>${esc(l.nome)}</b><span>${cat === 'fech' || cat === 'perd' || cat === 'ind' ? UM[cat] : UM[cat] + ' · ' + esc(stageName(l.etapa))}</span></div><button type="button" class="mpx" data-mpclose aria-label="Fechar">${ic('x', 18)}</button></div>
-    ${sub ? `<div class="mpsub">${sub}</div>` : ''}
+  const sub = [segName(l.segmento), street(l)].filter(Boolean).map(esc).join(' · ');
+  return `${sub ? `<div class="mpsub">${sub}</div>` : ''}
     <div class="mpsub">${vis}${prox}</div>
     ${cat === 'ind' ? `<div class="mpsub" style="color:${COR.ind}"><b>◆ Indicado pelo Prospector IA</b>${l.proxData ? ' · visita na agenda ' + quandoTxt(l.proxData) : ''}</div>` : ''}
     ${cat === 'perd' && l.motivoPerda ? `<div class="mpsub">Motivo da perda: <b>${esc(l.motivoPerda)}</b></div>` : ''}
     ${rel}
-    ${pzResumoPin(l)}
     ${p.q === 'visita' ? `<div class="mpsub">Ponto do GPS do check-in.</div>` : ''}
     ${ap ? `<div class="mpwarn">Ponto aproximado (${ap}). Toque em Ajustar ponto quando estiver no cliente.</div>` : ''}
     ${cn}
     <div class="mpacts">
       <button type="button" class="btn sm primary" data-open="${esc(l.id)}">Abrir ficha</button>
-      <button type="button" class="btn sm" data-mppz="${esc(l.id)}">${ic('spark', 16)}${l.propMapa ? 'Ver proposta' : 'Proposta'}</button>
       ${isOpen(l) ? `<button type="button" class="btn sm" data-checkin="${esc(l.id)}">${ic('pin', 16)}Check-in</button>` : ''}
       <a class="btn sm" href="${rota(p)}" target="_blank" rel="noopener">${ic('route', 16)}Como chegar</a>
       ${wa ? `<a class="btn sm" href="${wa}" target="_blank" rel="noopener">${ic('chat', 16)}WhatsApp</a>` : ''}
       ${!dig(l.cnpj) && !(lc && (lc.busy || lc.list)) ? `<button type="button" class="btn sm" data-mplcnpj="${esc(l.id)}">${SVG(IC_EST, 16)}Achar CNPJ</button>` : ''}
       ${r && r.adq && !(l.adquirente || '').trim() ? `<button type="button" class="btn sm" data-mpreladq="${esc(l.id)}">Salvar "${esc(r.adq)}" na ficha</button>` : ''}
       <button type="button" class="btn sm" data-mpfix="${esc(l.id)}">${ic('edit', 16)}Ajustar ponto</button>
-    </div>`);
+    </div>`;
+}
+function abaProposta(l) {
+  let h = '';
+  const D = l.propMapa, R = D ? pzConta(D) : null;
+  if (R && Object.keys(R.C).length) {
+    const ord = Object.keys(R.C).sort((a, b) => R.C[a].total - R.C[b].total);
+    h += `<div class="mppl">${ord.map((k, i) => `<div class="${i === 0 && ord.length > 1 ? 'best' : ''}"><span>${esc(R.N[k])}</span><b>${pct(R.C[k].p)}</b><em>${real(R.C[k].total)}/mês</em></div>`).join('')}</div>`;
+    if (R.ecoHoje != null) h += R.ecoHoje > 0 ? `<div class="eco">Economia contra hoje: ${real(R.ecoHoje)} por mês · ${real(R.ecoHoje * 12)} por ano</div>` : `<div class="eco neg">A nossa fica ${real(-R.ecoHoje)} por mês mais cara que a de hoje</div>`;
+    if (R.ecoConc != null) h += R.ecoConc > 0 ? `<div class="eco">Contra ${esc(D.conc.nome || 'o concorrente')}: ${real(R.ecoConc)} por mês a menos</div>` : `<div class="eco neg">${esc(D.conc.nome || 'O concorrente')} fica ${real(-R.ecoConc)} por mês mais barato</div>`;
+    h += `<div class="mpsub">Salva em ${new Date(D.ts || Date.now()).toLocaleDateString('pt-BR')}${R.tpv ? ' · TPV ' + real(R.tpv) + '/mês' : ''}</div>`;
+  } else h += `<div class="mpsub">Ainda sem proposta. Monte a comparação: a taxa que ele paga hoje, a proposta do concorrente e a nossa, com o cálculo em reais.</div>`;
+  if (l.proposta && l.proposta.ia && l.proposta.ia.titulo) h += `<div class="mprel">${ic('spark', 14)}<span><b>Proposta com IA (${new Date(l.proposta.ts || Date.now()).toLocaleDateString('pt-BR')}):</b> ${esc(l.proposta.ia.titulo)}</span></div>`;
+  const tem = !!(D || l.proposta);
+  h += `<div class="mpacts"><button type="button" class="btn sm${tem ? '' : ' primary'}" data-mppz="${esc(l.id)}">${D ? ic('edit', 16) + 'Editar comparação' : ic('plus', 16) + 'Montar proposta'}</button>
+    ${tem ? `<button type="button" class="btn sm primary" data-mppzl="show:${esc(l.id)}">Apresentar</button>` : ''}
+    <button type="button" class="btn sm" data-mppzl="ia:${esc(l.id)}">${ic('spark', 16)}Proposta com IA</button>
+    ${D ? `<button type="button" class="btn sm" data-mppzl="copy:${esc(l.id)}">Copiar resumo</button>` : ''}</div>`;
+  return h;
+}
+const MOT_DOR = { rav: 'prazo', taxa: 'taxa', aluguel: 'aluguel', suporte: 'suporte' };
+function abaDores(l, r) {
+  const sel = new Set(l.dores || []), sug = new Set((r ? r.motivos : []).map(m => MOT_DOR[m]).filter(k => k && !sel.has(k)));
+  const o = ofertaGN(l.propMapa ? l.propMapa.our : {}, +l.tpv || 0);
+  let h = `<div class="mpsub">Marque o que pesa para esse cliente. As dores entram na proposta com IA e na apresentação.</div>
+    <div class="mpdores">${PZ_DORES.map(([k, n]) => `<button type="button" class="chip mpdor${sug.has(k) ? ' sug' : ''}" data-mpdor="${k}" aria-pressed="${sel.has(k)}">${esc(n)}</button>`).join('')}</div>`;
+  if (sug.size) h += `<div class="mpsub" style="font-size:12px">As tracejadas apareceram no que você escreveu nos relatórios. Toque para confirmar.</div>`;
+  const S = PZ_DORES.filter(([k]) => sel.has(k) && PZ_SOL[k]);
+  if (S.length) h += `<div class="mpsols">${S.map(([k, n]) => { const s = PZ_SOL[k](o); return `<div><small>${esc(n)}</small><b>${esc(s[0])}</b><span>${esc(s[1])}</span><em>${esc(s[2])}</em></div>`; }).join('')}</div>`;
+  h += `<div class="mpform"><textarea data-mpdorobs="${esc(l.id)}" rows="2" placeholder="Outras dores ou observações (ex.: quer receber no mesmo dia, sócio decide)">${esc(l.doresObs || '')}</textarea></div>
+    <div class="mpacts"><button type="button" class="btn sm primary" data-mppzl="ia:${esc(l.id)}">${ic('spark', 16)}Proposta com IA com essas dores</button></div>`;
+  return h;
 }
 
 /* painel do Prospector IA */
@@ -1329,10 +1413,17 @@ async function comAdd() {
   catch (e) { toast('Não foi possível salvar'); }
 }
 
+function toqueIniciar(p) {
+  toqueFim();
+  const m = window.L.marker(p, { interactive: false, zIndexOffset: 1900, icon: window.L.divIcon({ html: '<div class="mpin fix novo ap"><b>+</b></div>', className: 'mpicon', iconSize: [42, 42], iconAnchor: [21, 51] }) }).addTo(MP.map);
+  MP.toque = { m, p: { lat: p.lat, lng: p.lng } };
+  cartao();
+}
+function toqueFim() { if (!MP.toque) return; try { MP.map.removeLayer(MP.toque.m); } catch (e) {} MP.toque = null; }
 /* ---------- novo estabelecimento pelo mapa (botão + ou toque longo no mapa) ---------- */
 function novoIniciar(p, gps) {
   if (!MP.map) return;
-  fimAjuste(); novoFim(); MP.pxOpen = false; MP.sel = null; MP.com.pick = null;
+  fimAjuste(); novoFim(); toqueFim(); MP.pxOpen = false; MP.sel = null; MP.com.pick = null;
   const c = p || MP.map.getCenter();
   const m = window.L.marker(c, {
     draggable: true, zIndexOffset: 2000, autoPan: true,
@@ -1785,11 +1876,17 @@ function pzResumoPin(l) {      // linha do cartão do pin
 async function pzApresentar(ia) {
   const P = MP.pz; if (!P) return;
   const l = await pzSalvar(true); if (!l) return;
-  const oid = P.D.our.modo === 'gn' ? ofertaGN(P.D.our, preal(P.D.tpv)).id : '';
   pzFechar(false);
-  const base = { ...pzFromLead(l), offer: oid };
-  if (ia) { pzOpen(l.id, base); return; }
-  const usarIA = l.proposta && l.proposta.ts && l.proposta.ts > (l.propMapa && l.propMapa.ts || 0) - 1;
+  pzLead(l, ia ? 'ia' : 'show');
+}
+function pzLead(l, modo) {
+  if (typeof l === 'string') l = find(l);
+  if (!l) return;
+  if (modo === 'copy') { if (l.propMapa) navigator.clipboard.writeText(pzResumoTxt(l, l.propMapa)).then(() => toast('Resumo copiado. Cole no WhatsApp.'), () => toast('Não consegui copiar')); return; }
+  const D = l.propMapa, oid = D && D.our && D.our.modo === 'gn' ? ofertaGN(D.our, preal(D.tpv)).id : '';
+  const base = { ...pzFromLead(l), offer: oid, dores: (l.dores || []).slice(), obs: l.doresObs || '' };
+  if (modo === 'ia') { pzOpen(l.id, base); return; }
+  const usarIA = l.proposta && l.proposta.ia && (!D || (l.proposta.ts || 0) >= (D.ts || 0));
   const inp = usarIA ? l.proposta.inp : base;
   try { PZ.inp = JSON.parse(JSON.stringify(inp)); } catch (e) {}
   pzShow(inp, usarIA ? l.proposta.ia : null, l.id);
@@ -1797,7 +1894,7 @@ async function pzApresentar(ia) {
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset]');
+  const b = e.target.closest && e.target.closest('[data-mpcat],[data-mpclose],[data-mpver],[data-mpfix],[data-mpfixok],[data-mpfixno],[data-mpfixgps],[data-mpsem],[data-mppxgo],[data-mppxno],[data-mppxstop],[data-mpclr],[data-mpsadd],[data-mpsag],[data-mpsia],[data-mpscopy],[data-mpsdesc],[data-mpccnpj],[data-mpcpick],[data-mpcadd],[data-mpindgo],[data-mpagtodas],[data-mpind],[data-mpnvok],[data-mpnvno],[data-mpnvgps],[data-mplcnpj],[data-mplcpick],[data-mpreladq],[data-mpplanogo],[data-mpacao],[data-mpsoids],[data-mppz],[data-mppzx],[data-mppzsave],[data-mppzshow],[data-mppzia],[data-mppzcopy],[data-mppzmode],[data-mppzset],[data-mptab],[data-mppzl],[data-mpdor],[data-mptoque]');
   if (!b) return;
   const d = b.dataset;
   if (d.mpcat) { MP.on[d.mpcat] = !MP.on[d.mpcat]; desenhar(); }
@@ -1830,6 +1927,10 @@ document.addEventListener('click', e => {
   else if (d.mpplanogo !== undefined) (async () => { await relIA(false); await gerarPlano(true); })();
   else if (d.mpacao !== undefined) aplicarAcao(+d.mpacao, !b.closest('#v_mapa'));
   else if (d.mpsoids !== undefined) { MP.soIds = null; desenhar(); verTodos(true); }
+  else if (d.mptab) { MP.tab = d.mptab; cartao(); }
+  else if (d.mppzl) { const k = d.mppzl.indexOf(':'); pzLead(d.mppzl.slice(k + 1), d.mppzl.slice(0, k)); }
+  else if (d.mpdor) { const id = MP.sel, l = find(id); if (l) { const S = new Set(l.dores || []); if (S.has(d.mpdor)) S.delete(d.mpdor); else S.add(d.mpdor); patchLead(id, u => { u.dores = PZ_DORES.map(x => x[0]).filter(k => S.has(k)); return u; }).then(() => cartao()); } }
+  else if (d.mptoque !== undefined) { const t = MP.toque; toqueFim(); if (d.mptoque === 'sim' && t) novoIniciar(t.p, false); else cartao(); }
   else if (d.mppz) pzAbrir(d.mppz);
   else if (d.mppzx !== undefined) pzFechar(true);
   else if (d.mppzsave !== undefined) pzSalvar(false);
@@ -1848,6 +1949,11 @@ function pzSetCampo(t) {
   o[k[k.length - 1]] = t.type === 'checkbox' ? t.checked : t.value;
   P.mud = true; return true;
 }
+document.addEventListener('focusout', e => {      // "outras dores": salva ao sair do campo
+  const t = e.target; if (!t || !t.dataset || !t.dataset.mpdorobs) return;
+  const id = t.dataset.mpdorobs, v = t.value.trim(), l = find(id);
+  if (l && (l.doresObs || '') !== v) patchLead(id, u => { u.doresObs = v; return u; });
+});
 document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.dataset.mpz && t.tagName === 'INPUT' && t.type !== 'checkbox' && pzSetCampo(t)) pzRes(); });
 document.addEventListener('change', e => {
   const t = e.target, id = t && t.id;
