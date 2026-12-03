@@ -1,7 +1,7 @@
 // VC Vendas Smart: guarda o app no aparelho para abrir rápido.
 // Ao publicar uma versão nova, troque o número abaixo.
-const VERSAO = 'vc-v5';
-const ARQUIVOS = ['./', 'index.html', 'config.js', 'vcs.js', 'prospector.js', 'cnpj-nome.js', 'roteirista.js', 'manifest.webmanifest',
+const VERSAO = 'vc-v6';
+const ARQUIVOS = ['./', 'index.html', 'config.js', 'vcs.js', 'prospector.js', 'cnpj-nome.js', 'roteirista.js', 'mapa.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 
