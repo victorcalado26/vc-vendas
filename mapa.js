@@ -13,7 +13,7 @@
      filtros "Relatórios" do mapa e monta um plano do dia; o Prospector usa isso para escolher e escrever as mensagens.
    - Proposta no pin: taxa de hoje x proposta do concorrente x Getnet, com cálculo em R$; salva na ficha e abre a apresentação.
    - Lupa no topo do mapa: busca por nome ou CNPJ na carteira, nas sugestões, nos comércios do OpenStreetMap, em ruas e na Receita.
-   - Minimapa no Início, logo abaixo do resumo vermelho: toque para abrir o mapa; lista as indicações do dia.
+   - Minimapa na aba "Mapa" do Início: toque para abrir o mapa; lista as indicações do dia e o plano do agente.
    - Ponto do pin: ponto salvo no cadastro > GPS do check-in > endereço (OpenStreetMap) > centro do bairro.      */
 /* global state, CFG, go, closeSheet, esc, ic, toast, find, today, addDays, isOpen, hasGeo, hav, kmTxt, stageName, segName,
    street, waUrl, M, fmtDate, getPos, patchLead, nrm, initials, store, newId, tcase, cnpjMask, cepMask, fmtTel, ppAddr,
@@ -1181,7 +1181,7 @@ async function agendarTodas() {
   let n = 0;
   for (const x of L) { if (await addSug(x.d, { data: dataDaVisita(x), quiet: true })) n++; }
   toast(n ? `${n} visita${n > 1 ? 's' : ''} na agenda` : 'Não foi possível salvar');
-  refresh(); miniAtualizar();
+  refresh(); miniAtualizar(); homeRefresh();
 }
 
 /* ---------- indicações de visita automáticas ---------- */
@@ -1219,7 +1219,7 @@ async function gerarInd(manual) {
   if (!temBase()) { if (manual) toast('A base da Receita não está disponível agora.'); return; }
   try { localStorage.setItem(ILAST, per.key); } catch (e) {}
   const bairros = areasAlvo(per), cidade = cidadeTop();
-  const st = t => { MP.ind.msg = t; miniAtualizar(); if (MP.pxOpen) cartao(); };
+  const st = t => { MP.ind.msg = t; miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao(); };
   MP.ind = { busy: true, msg: '', err: '' };
   st(`Prospector escolhendo as indicações em ${bairros.join(', ')}…`);
   try {
@@ -1251,7 +1251,7 @@ async function gerarInd(manual) {
     try { if (!e.vazio) localStorage.removeItem(ILAST); } catch (_) {}
     MP.ind = { busy: false, msg: '', err: e.vazio ? `Não achei empresas novas em ${bairros.join(', ')}. Tente "Gerar indicações agora" depois de montar o roteiro.` : 'Não consegui gerar as indicações agora. Tento de novo na próxima vez que você abrir o app.' };
   }
-  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+  miniAtualizar(); refresh(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function autoInd() {
   const cfg = icfg(); if (cfg.freq === 'off' || MP.ind.busy || MP.indTentou) return;
@@ -1292,7 +1292,7 @@ async function miniAtualizar(re) {
   const ch = $m('mpMiniCats');
   if (ch) ch.innerHTML = CATS.filter(c => c[0] !== 'sug').map(([k, n, c]) => { const q = cnt(k); return q ? `<button type="button" class="mpmc" data-mpminicat="${k}" style="--c:${c}"><i></i>${esc(n.replace(/^[◆❄★] /, ''))}<b>${q}</b></button>` : ''; }).join('')
     || `<span class="mpmc-v">Cadastre clientes para vê-los no mapa</span>`;
-  const li = $m('mpMiniInd'); if (li) { const h = miniLista(); li.innerHTML = h; li.hidden = !h; }
+  const li = $m('mpMiniInd'); if (li) { li.innerHTML = ''; li.hidden = true; }      /* plano e indicações agora ficam no cartão da Equipe IA */
   if (!M0.map) {
     if (M0.loading) return;
     M0.loading = true;
@@ -1326,8 +1326,11 @@ async function miniAtualizar(re) {
   else if (F.length) M0.map.setView(F[0], 15, { animate: false });
 }
 function miniMount() {
-  const v = $m('v_home'), hero = v && v.querySelector('.hero');
-  if (!hero || !state.ready) return;
+  if (!state.ready) return;
+  autoInd();
+  autoAgente();
+  const slot = $m('hmMapa');          // o minimapa mora na aba "Mapa" do Início
+  if (!slot) return;
   estilos();
   if (!MP.mini) {
     const el = document.createElement('section'); el.className = 'mpmini'; el.setAttribute('aria-label', 'Mapa da carteira');
@@ -1347,12 +1350,34 @@ function miniMount() {
       <div id="mpMiniInd"></div>`;
     MP.mini = { el, map: null, layer: null, sig: '' };
   }
-  const re = MP.mini.el.previousElementSibling !== hero;
-  if (re) hero.after(MP.mini.el);
+  const re = MP.mini.el.parentNode !== slot;
+  if (re) slot.appendChild(MP.mini.el);
   miniAtualizar(re);
-  autoInd();
-  autoAgente();
 }
+window.mpIndCount = () => { try { return indicacoes().length; } catch (e) { return 0; } };
+/* conteúdo das abas "Plano do mapa" e "Indicações" do cartão Equipe IA, no Início */
+function homeRefresh() { clearTimeout(MP.tHome); MP.tHome = setTimeout(() => { if (state.view === 'home' && typeof window.renderHome === 'function') window.renderHome(); }, 250); }
+function indRow(i) {
+  return `<button type="button" class="row" data-mpind="${esc(i.id)}"><span class="av" style="background:${COR.ind};color:#fff">◆</span><span class="main"><span class="t">${esc(i.nome)}</span><span class="s">${esc([i.ramo, i.tpv ? 'TPV ' + i.tpv : '', i.bairro, i.ag ? 'na agenda ' + quandoTxt(i.dia) : i.dia > today() ? quandoTxt(i.dia) : ''].filter(Boolean).join(' · '))}</span></span>${ic('chev', 18)}</button>`;
+}
+window.mpPlanoHome = () => {
+  const P = MP.plano, A = P.data === today() ? P.acoes || [] : [];
+  let h = '';
+  if (MP.rel2.busy) h += `<div class="thinking"><i></i>Lendo ${MP.rel2.n || ''} relatórios de visita…</div>`;
+  else if (P.busy) h += `<div class="thinking"><i></i>Montando o plano de hoje com base nos seus relatórios…</div>`;
+  if (A.length) h += `<div class="mpplano">${A.slice(0, 3).map((a, i) => `<button type="button" class="mpacao" data-mpacao="${i}"><b>${esc(a.titulo)}</b><span>${esc(a.texto)}</span>${a.filtro || a.ids.length ? '<em>Ver no mapa ›</em>' : ''}</button>`).join('')}</div>`;
+  else if (!P.busy && !MP.rel2.busy) h += `<div class="hint">O agente lê o que você escreve nos relatórios (quem usa Rede, quem travou na RAV ou na taxa…) e monta as ações do dia no mapa. Roda sozinho uma vez por dia útil.</div>`;
+  if (!P.busy && !MP.rel2.busy) h += `<button type="button" class="lnk" data-mpplanogo style="align-self:flex-start">${A.length ? 'Refazer o plano' : 'Montar o plano agora'}</button>`;
+  return h;
+};
+window.mpIndHome = () => {
+  const I = indicacoes(), soS = I.filter(i => !i.ag).length, hj = I.filter(i => i.dia <= today()), V = (hj.length ? hj : I).slice(0, 3);
+  let h = '';
+  if (MP.ind.busy) h += `<div class="thinking"><i></i>${esc(MP.ind.msg || 'Prospector escolhendo as indicações…')}</div>`;
+  if (I.length) h += `<div class="list">${V.map(indRow).join('')}</div><div class="iaacts">${soS ? `<button type="button" class="btn sm primary" data-mpagtodas>${ic('cal', 16)}Mandar para a agenda</button>` : ''}<button type="button" class="btn sm" data-mpminicat="ind">${ic('pin', 16)}Ver no mapa (${I.length})</button></div>`;
+  else if (!MP.ind.busy) h += `<div class="hint">${esc(MP.ind.err || 'O Prospector escolhe sozinho empresas para visitar perto do seu roteiro, com TPV estimado e ramo.')}</div><button type="button" class="btn sm" data-mpindgo style="align-self:flex-start">${SVG(IC_EST, 16)}Gerar indicações agora</button>`;
+  return h;
+};
 (function () {                 // depois de cada desenho do Início, recoloca o minimapa abaixo do resumo
   const orig = window.renderHome;
   if (typeof orig !== 'function' || orig.__mp) return;
@@ -1692,7 +1717,7 @@ async function relIA(manual) {
   const P = relPendentes().slice(0, 75);
   if (!P.length) { if (manual) toast('Os relatórios já estão lidos'); return; }
   const adqs = [...new Set([...(typeof DEF !== 'undefined' && DEF.adq || []), ...(CFG.adq || []), ...ADQ_RX.map(a => a[0])])];
-  MP.rel2 = { busy: true, n: P.length }; if (MP.pxOpen) cartao(); miniAtualizar();
+  MP.rel2 = { busy: true, n: P.length }; if (MP.pxOpen) cartao(); miniAtualizar(); homeRefresh();
   try {
     for (let i = 0; i < P.length; i += 25) {
       const B = P.slice(i, i + 25);
@@ -1719,7 +1744,7 @@ Responda só com JSON: {"itens":[{"id":"","adq":"","motivos":[],"taxa":"","resum
       saveREL(); refresh();
     }
   } catch (e) { if (manual) toast('Não consegui ler os relatórios agora.'); }
-  MP.rel2 = { busy: false }; refresh(); miniAtualizar(); if (MP.pxOpen) cartao();
+  MP.rel2 = { busy: false }; refresh(); miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function relOpcoes() {
   const A = {}, Mo = {};
@@ -1755,7 +1780,7 @@ try { const o = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (o && o.dat
 async function gerarPlano(manual) {
   const S = IA(); if (!S) { if (manual) toast('A IA ainda não está configurada no Supabase.'); return; }
   if (MP.plano.busy) return;
-  MP.plano = { ...MP.plano, busy: true }; miniAtualizar(); if (MP.pxOpen) cartao();
+  MP.plano = { ...MP.plano, busy: true }; miniAtualizar(); homeRefresh(); if (MP.pxOpen) cartao();
   const t = today(), dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   try {
     const C = (state.leads || []).filter(l => l.etapa !== 'fechado').map(l => {
@@ -1791,7 +1816,7 @@ Responda só com JSON: {"acoes":[{"titulo":"","texto":"","filtro":"","ids":[]}]}
     MP.plano = { busy: false, data: t, acoes: A };
     try { localStorage.setItem(PKEY, JSON.stringify({ data: t, acoes: A })); } catch (e) {}
   } catch (e) { MP.plano = { ...MP.plano, busy: false }; if (manual) toast('O agente não conseguiu montar o plano agora. Tente de novo.'); }
-  miniAtualizar(); refresh(); if (MP.pxOpen) cartao();
+  miniAtualizar(); refresh(); homeRefresh(); if (MP.pxOpen) cartao();
 }
 function autoAgente() {
   if (MP.agTentou || !IA() || !state.ready || state.local) return;
