@@ -317,7 +317,7 @@ function estilos() {
 .mpmini-side button{border:0;background:transparent;color:#1C1517;border-radius:13px;width:66px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:700 10px/1 var(--f)}
 .mpmini-side button.px{background:#2563C9;color:#fff}
 .mpmini-side button:active{transform:scale(.94)}
-.mpmini-cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;margin:0 -2px}
+.mpmini-cats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;overscroll-behavior-x:contain}
 .mpmini-cats::-webkit-scrollbar{display:none}
 .mpmc{flex:0 0 auto;display:flex;align-items:center;gap:7px;border:0;border-radius:999px;background:var(--surface);color:var(--ink);padding:8px 12px 8px 10px;font:600 13px/1 var(--f);box-shadow:var(--shadow);cursor:pointer;white-space:nowrap}
 .mpmc i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
