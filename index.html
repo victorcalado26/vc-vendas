@@ -767,6 +767,7 @@ body:not(.anim) .rdpulse::after,body:not(.anim) .agsquad .agav.on,body:not(.anim
   <section class="view" id="v_metas" hidden></section>
   <section class="view" id="v_posvenda" hidden></section>
   <section class="view" id="v_gestor" hidden></section>
+  <section class="view" id="v_mapa" hidden></section>
 </div>
 
 <nav class="tabbar" aria-label="Navegação"><div class="in" id="tabs"></div></nav>
@@ -1711,13 +1712,13 @@ function agRow(l){
 const qa=(icon,label,attrs,primary)=>`<${attrs.startsWith('href')?'a':'button'} class="qa ${primary?'primary':''}" ${attrs}><span class="ic">${ic(icon,24)}</span>${label}</${attrs.startsWith('href')?'a':'button'}>`;
 
 /* ---------- telas ---------- */
-function render(){renderPerfil();if(state.view==='assistente')renderAssist();renderHome();renderAgenda();renderRoteiro();renderClientes();renderCarteira();renderMetas();renderPosvenda();renderGestor();renderTabs();if(state.detail&&!$('sDetail').hidden)renderDetail()}
+function render(){renderPerfil();if(state.view==='assistente')renderAssist();renderHome();renderAgenda();renderRoteiro();renderClientes();renderCarteira();renderMetas();renderPosvenda();renderGestor();renderTabs();if(state.view==='mapa'&&window.mpRefresh)mpRefresh();if(state.detail&&!$('sDetail').hidden)renderDetail()}
 function renderTabs(){
   const T=[['home','home','Início'],['agenda','cal','Agenda'],['roteiro','route','Roteiro'],['clientes','users','Clientes'],['taxas','percent','Taxas'],['metas','target','Metas']];
   $('tabs').innerHTML=T.map(([k,i,n])=>`<button class="tab" data-go="${k}" aria-current="${state.view===k?'page':'false'}">${ic(i,24)}${n}</button>`).join('');
-  ['home','agenda','roteiro','clientes','carteira','taxas','metas','perfil','prospectar','assistente','agentes','posvenda','gestor'].forEach(k=>{const e=$('v_'+k);if(e)e.hidden=k!==state.view});
+  ['home','agenda','roteiro','clientes','carteira','taxas','metas','perfil','prospectar','assistente','agentes','posvenda','gestor','mapa'].forEach(k=>{const e=$('v_'+k);if(e)e.hidden=k!==state.view});
 }
-function go(v){const ch=state.view!==v,a=TAB_ORD.indexOf(state.view),b2=TAB_ORD.indexOf(v);document.documentElement.style.setProperty('--dx',(b2>=a?18:-18)+'px');state.view=v;renderTabs();window.scrollTo(0,0);if(ch&&v==='taxas')cpRender();if(v==='prospectar')ppInit();if(v==='assistente')renderAssist();if(v==='agentes')agRender();if(ch)enterAnim(v)}
+function go(v){const ch=state.view!==v,a=TAB_ORD.indexOf(state.view),b2=TAB_ORD.indexOf(v);document.documentElement.style.setProperty('--dx',(b2>=a?18:-18)+'px');state.view=v;renderTabs();window.scrollTo(0,0);if(ch&&v==='taxas')cpRender();if(v==='prospectar')ppInit();if(v==='assistente')renderAssist();if(v==='agentes')agRender();if(v==='mapa'&&window.mpOpen)mpOpen();if(ch)enterAnim(v)}
 function greet(){const h=new Date().getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}
 const userName=()=>CFG.nome||'Victor';
 function gcalUrl(title,date,time,details,loc){
@@ -1857,7 +1858,7 @@ function renderDetail(){
    <div class="acts">${qa('done','Registrar','data-act="log"',true)}${wa?qa('chat','WhatsApp',`href="${wa}" target="_blank" rel="noopener" data-uso="wa"`):qa('chat','WhatsApp','aria-disabled="true" disabled')}${mp?qa('route','Ir até',`href="${routeUrl([l])}" target="_blank" rel="noopener" data-uso="ir"`):qa('route','Ir até','aria-disabled="true" disabled')}${qa('pin','Check-in',`data-checkin="${l.id}"`)}${qa('edit','Editar','data-act="edit"')}</div>`;
   if(isOpen(l))h+=l.proxData?`<div class="next ${late?'late':''}">${ic('clock',20)}<span>${late?'Atrasado · ':''}${wd(l.proxData)} ${fmtDate(l.proxData)}${l.proxHora?' às '+l.proxHora:''}${l.proxTipo?' · '+esc(l.proxTipo):''}</span><a class="gc" href="${gcLead(l)}" target="_blank" rel="noopener">${ic('cal',16)}Google Agenda</a></div>`:`<button class="next none" data-act="log" style="border:0;cursor:pointer;text-align:left">${ic('clock',20)}<span>Sem próximo contato. Toque para agendar.</span></button>`;
   h+=`<div class="card">${kv('TPV mensal',l.tpv?M(l.tpv):'')}${kv('Segmento',esc(segName(l.segmento))+(pf&&pf!=='outro'?' · '+PERFIL[pf]:''))}${kv('Razão social',esc(l.razao))}${kv('CNPJ',esc(l.cnpj))}${kv('CPF',esc(l.cpf))}${kv('Decisor',esc(l.decisor))}${kv('Sócios',esc(l.socios||'').replace(/\n/g,'<br>'))}${kv('E-mail',esc(l.email))}${kv('Adquirente atual',esc(l.adquirente))}${kv('Concorrente',esc(l.concorrente))}
-    ${kv('Endereço',fullAddr(l)?esc(fullAddr(l))+(l.cep?' · '+esc(l.cep):''):'')}${kv('Localização',mp?(hasGeo(l)?'Ponto exato':'Pelo endereço')+` · <a href="${mp}" target="_blank" rel="noopener">Ver no mapa</a>`:'')}${kv('Área da rota',esc(l.area))}</div>`;
+    ${kv('Endereço',fullAddr(l)?esc(fullAddr(l))+(l.cep?' · '+esc(l.cep):''):'')}${kv('Localização',(mp?(hasGeo(l)?'Ponto exato':'Pelo endereço')+` · <a href="${mp}" target="_blank" rel="noopener">Google Maps</a>`:'Sem ponto')+` · <button type="button" class="lnk" data-mpver="${esc(l.id)}" style="padding:0">Ver no mapa do app</button>`)}${kv('Área da rota',esc(l.area))}</div>`;
   h+=detailExtras(l);h+=(typeof gsPropCard==='function'?gsPropCard(l):'');h+=tmCard(l);
   if(hasTax)h+=`<div class="card"><div class="card-h"><h2>Comparação de custo</h2></div>${cmpHTML(l,names(l))}</div>`;
   if(l.obs)h+=`<div class="card"><div class="card-h"><h2>Observações</h2></div><div class="obs">${esc(l.obs)}</div></div>`;
@@ -2914,7 +2915,7 @@ AGENDA, ROTA, LEMBRETES
 - Perfil (no Início, toque na sua foto ou no ícone de pessoa no canto de cima): trocar foto, mudar o nome, trocar usuário e senha (pede a senha atual), ligar ou desligar animações, esconder valores, escolher a tela que abre primeiro, cartão de visita, exportar e sair.
 - Aba Roteiro: planejamento da semana, de segunda a sexta. Em cada dia toque "Adicionar leads" para marcar clientes da carteira ou incluir um lead novo (nome, bairro, área). Toque no círculo do lead para marcar que visitou; o contador mostra quantos visitou no dia e na semana. Toque no nome para mudar o dia, a área ou remover. Cada área tem uma cor (ex.: Zona Leste vermelha, Zona Sul azul); troque em "Cores das áreas" e filtre a semana tocando numa área. As setas mudam de semana. "Rota dos pendentes" abre no Google Maps os clientes ainda não visitados do dia.
 - Planejar rota (Início): escolha o dia, marque os clientes (até 10) e toque "Abrir no Google Maps".
-- Mapa (Início): abre o Google Maps com os clientes em andamento.
+- Mapa (Início): mapa dentro do app com um pin por cliente. Verde = visitado (check-in ou visita marcada no roteiro), vermelho = novo lead (prospecção sem visita), laranja = em andamento sem visita, azul = fechado, cinza = perdido (desligado no começo). Toque nas bolinhas de cima para mostrar ou esconder cada tipo; filtre por período das visitas e por segmento. Toque num pin: abrir ficha, check-in, como chegar, WhatsApp e Ajustar ponto. Botão do alvo = Perto de mim (mostra onde você está e o cliente mais perto). Pin com borda tracejada = ponto aproximado pelo endereço ou bairro; use Ajustar ponto (arraste o pin ou "Estou aqui") para salvar o ponto exato. Na ficha, "Ver no mapa do app" abre o mapa no pin do cliente.
 - Lembrete (Início): texto, data, hora e, se quiser, um adquirente (ex.: Rede) para achar esses clientes com "Ver clientes". Botão "Adicionar ao Google Agenda" para receber aviso no celular. Concluir: toque no ícone de check.
 
 METAS E RV
@@ -2942,7 +2943,7 @@ SOLUÇÃO DE PROBLEMAS
 - Conversões em 0% ou 100%: precisam de algumas semanas de dados; marque as etapas pelo "Registrar contato".
 - RV de movimentação estranha: confira o "Início do programa" em Editar metas e o TPV das vendas lançadas.
 - Botão Exportar ou Baixar imagem não salva: confirme a janela de download; se não aparecer, toque e segure na imagem do cartão para salvar.
-- Mapa dentro do dashboard: ainda não existe; o botão Mapa abre o Google Maps.
+- Pin no lugar errado ou cliente fora do mapa: no pin, toque em Ajustar ponto e arraste até o local certo (ou "Estou aqui" na porta do cliente). Clientes sem endereço nem bairro aparecem em "Sem ponto no mapa", abaixo do mapa, com o botão Marcar. O check-in com localização também passa a mostrar o pin.
 - Tela escura ou layout estranho: feche e abra o dashboard; ele usa sempre fundo branco.`;
 const HELP_SUGS=['Como cadastrar um cliente?','Como planejar minha rota do dia?','Não está salvando, o que faço?','Como gerar dicas de fechamento com IA?','Como lanço uma venda e vejo minha RV?','Dica para fechar mais vendas no varejo'];
 state.help={turns:[],busy:false,ctl:null,err:''};
@@ -3799,7 +3800,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
   else if(d.rdall){state.radarAll=d.rdall==='1';const r=$('agRadar');if(r)r.innerHTML=radarCard()}});
 
 /* ---------- movimento e tour ---------- */
-const TAB_ORD=['home','agenda','roteiro','clientes','taxas','metas','carteira','posvenda','assistente','agentes','prospectar','perfil','gestor'];
+const TAB_ORD=['home','agenda','roteiro','clientes','taxas','metas','carteira','posvenda','assistente','agentes','prospectar','mapa','perfil','gestor'];
 const motionOK=()=>document.body.classList.contains('anim')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.addEventListener('pointerdown',e=>{if(!motionOK())return;const t=e.target.closest&&e.target.closest('.btn,.chip,.tab,.st,.qa .ic,.row,.rwchk');if(!t||t.disabled)return;
   const r=t.getBoundingClientRect(),s=Math.max(r.width,r.height)*2.2,el=document.createElement('span');el.className='rip';
@@ -3866,7 +3867,7 @@ document.addEventListener('click',e=>{
 function quickRow(mapAll){
   const Q=[['new',()=>qa('plus','Novo cliente','data-act="new"',true)],['newrem',()=>qa('bell','Lembrete','data-act="newrem"')],['card',()=>qa('card','Meu cartão','data-act="card"')],['help',()=>qa('help','Ajuda','data-act="help"')],
     ['assistente',()=>qa('spark','Assistente','data-go="assistente"')],['agentes',()=>qa('users','Equipe IA','data-go="agentes"')],['prospectar',()=>qa('search','Prospectar','data-go="prospectar"')],['roteiro',()=>qa('cal','Roteiro semanal','data-go="roteiro"')],['route',()=>qa('route','Planejar rota','data-act="route"')],
-    ['mapa',()=>mapAll?qa('pin','Mapa',`href="${mapAll}" target="_blank" rel="noopener" data-uso="mapa"`):qa('pin','Mapa','aria-disabled="true" disabled')],
+    ['mapa',()=>qa('pin','Mapa','data-go="mapa"')],
     ['agenda',()=>qa('cal','Agenda','data-go="agenda"')],['clientes',()=>qa('users','Clientes','data-go="clientes"')],['carteira',()=>qa('pie','Carteira','data-go="carteira"')],['csv',()=>qa('down','Exportar','data-act="csv"')]];
   const sm=usoReady();
   if(sm){const p=usoPer();Q.forEach((q,i)=>q.sc=usoScore(q[0])+usoPerScore(q[0],p)*.5-i*.001);Q.sort((a,b)=>b.sc-a.sc)}
@@ -4983,4 +4984,5 @@ async function gsFichaIa(id){const l=find(id);if(!l||!l.gsProp)return;if(!SAMPLE
 <script src="prospector.js"></script>
 <script src="cnpj-nome.js"></script>
 <script src="roteirista.js"></script>
+<script src="mapa.js"></script>
 </body></html>
