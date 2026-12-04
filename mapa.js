@@ -26,7 +26,7 @@ const CENTRO = { lat: -7.2196, lng: -35.8817 };
 const LEAF = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 const CLU = 'https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/';
 const CATS = [
-  ['ind', '◆ Indicações', '#7C3AED'],
+  ['ind', '◆ Leads novos', '#7C3AED'],
   ['pot', 'Em potencial', '#2563C9'],
   ['neg', 'Em negociação', '#E07800'],
   ['fech', 'Fechados', '#17803D'],
@@ -34,7 +34,7 @@ const CATS = [
   ['sug', '★ Sugestões IA', '#2563C9']
 ];
 const COR = Object.fromEntries(CATS.map(c => [c[0], c[2]]));
-const UM = { ind: 'Indicação de visita', pot: 'Em potencial', neg: 'Em negociação', fech: 'Cliente fechado', perd: 'Perdido · congelado ❄', sug: 'Sugestão do Prospector IA' };
+const UM = { ind: 'Lead novo do Prospector', pot: 'Em potencial', neg: 'Em negociação', fech: 'Cliente fechado', perd: 'Perdido · congelado ❄', sug: 'Sugestão do Prospector IA' };
 const PERIODOS = [['tudo', 'Todos os clientes'], ['hoje', 'Visitados hoje'], ['7', 'Visitados em 7 dias'], ['30', 'Visitados em 30 dias'], ['nao', 'Ainda não visitados']];
 const PB = { s: -8.4, n: -6.0, w: -38.9, e: -34.7 };
 const GELO = '❄︎';
@@ -816,6 +816,29 @@ function segOpcoes(sel) {
   const ks = Object.keys(typeof PX_SEG === 'object' ? PX_SEG : {}).map(k => [k, segName(k) || tcase(k)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   return `<option value="geral">Comércio em geral (todos os segmentos)</option>` + ks.map(([k, n]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
+function pxRaio() {
+  if (MP.px.raio == null) { let v = 0; try { v = +localStorage.getItem('vc-px-raio') || 0; } catch (e) {} MP.px.raio = [0, 1, 2, 3, 5].includes(v) ? v : 0; }
+  return MP.px.raio;
+}
+/* bairros dentro do raio: pontos em volta do centro (OpenStreetMap) + bairros da carteira que caem no círculo */
+async function bairrosNoRaio(centro, km, cidade, passo) {
+  const B = new Map(), add = (b, d) => { b = (b || '').trim(); if (b && (!B.has(b) || B.get(b) > d)) B.set(b, d); };
+  const Cn = centros(), cid = nrm(cidade);
+  for (const k in Cn) { const [b, c] = k.slice(2).split('|'); const d = hav(centro, Cn[k]); if (c === cid && d <= km) add(tcase(b), d); }
+  const P = [], cos = Math.cos(centro.lat * Math.PI / 180);
+  const anel = (r, n, gir) => { for (let i = 0; i < n; i++) { const a = (i / n + gir) * Math.PI * 2; P.push({ lat: centro.lat + Math.sin(a) * r / 111, lng: centro.lng + Math.cos(a) * r / (111 * cos), d: r }); } };
+  if (km >= 2) anel(km / 2, 6, 0.08);
+  anel(km, km >= 3 ? 10 : 8, 0);
+  for (let i = 0; i < P.length; i++) {
+    if (MP.px.parar) break;
+    passo(`Vendo os bairros até ${km} km daqui (${i + 1}/${P.length})…`);
+    const k = 'rv:' + P[i].lat.toFixed(3) + ',' + P[i].lng.toFixed(3);
+    let o = GC[k];
+    if (!o) { o = await ondeFica(P[i]); if (o) { GC[k] = { bairro: o.bairro, cidade: o.cidade }; saveGC(); } }
+    if (o && o.bairro && (!o.cidade || nrm(o.cidade) === cid)) add(o.bairro, P[i].d);
+  }
+  return [...B.entries()].sort((a, b) => a[1] - b[1]).map(e => e[0]).slice(0, 14);
+}
 function cartaoPx() {
   const n = MP.sug.size, cf = icfg();
   const head = `<div class="mph" style="--c:#2563C9"><span class="mpdot sug"></span><div class="main"><b>Prospector IA nesta área</b><span>Busca em volta do círculo azul, no centro do mapa</span></div><button type="button" class="mpx" data-mppxno aria-label="Fechar">${ic('x', 18)}</button></div>`;
@@ -826,20 +849,23 @@ function cartaoPx() {
     <div class="mpform">
       <select id="mpPxSeg" aria-label="Segmento">${segOpcoes(MP.px.seg || MP.seg)}</select>
       <input type="text" id="mpPxTermo" placeholder="ou escreva: oficina, ótica, açaí…" value="${esc(MP.px.termo || '')}" autocomplete="off">
+      <select id="mpPxRaio" aria-label="Distância da busca">${[[0, 'Só o bairro do centro do mapa'], [1, 'Até 1 km em volta'], [2, 'Até 2 km em volta'], [3, 'Até 3 km em volta'], [5, 'Até 5 km em volta']].map(([v, t]) => `<option value="${v}" ${pxRaio() === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <label class="k"><input type="checkbox" id="mpPxTel" ${MP.px.tel !== false ? 'checked' : ''}>Só com telefone</label>
       <label class="k"><input type="checkbox" id="mpPxNovas" ${MP.px.novas ? 'checked' : ''}>Abertas nos últimos 12 meses</label>
     </div>
     <div class="mpacts"><button type="button" class="btn sm primary" data-mppxgo>${SVG(IC_EST, 16)}${MP.px.err ? 'Tentar de novo' : 'Buscar nesta área'}</button><button type="button" class="btn sm" data-mppxno>Cancelar</button>
     ${n ? `<button type="button" class="btn sm" data-mpclr>Limpar sugestões (${n})</button>` : ''}</div>
     ${planoHtml(true)}
-    <div class="mpsec"><b style="color:${COR.ind}">◆ Indicações de visita automáticas</b>
-      <span>O Prospector escolhe sozinho as empresas para você visitar, perto do seu roteiro e dos bairros da sua carteira, já com TPV estimado e ramo. Os pins ficam roxos.</span>
+    <div class="mpsec"><b style="color:${COR.ind}">◆ Leads novos automáticos (Prospector IA)</b>
+      <span>O Prospector escolhe sozinho as empresas perto do seu roteiro e dos bairros da sua carteira, estima o TPV e já cria o lead para você. O pin fica roxo ◆ (lead novo) até a primeira visita.</span>
       <div class="mpform">
-        <select id="mpIndFreq" aria-label="Quando gerar"><option value="dia" ${cf.freq === 'dia' ? 'selected' : ''}>Todo dia útil (ao abrir o app)</option><option value="semana" ${cf.freq === 'semana' ? 'selected' : ''}>Uma vez por semana (segunda)</option><option value="off" ${cf.freq === 'off' ? 'selected' : ''}>Desligado</option></select>
-        <select id="mpIndN" aria-label="Quantas indicações">${[5, 10, 15].map(k => `<option value="${k}" ${cf.n === k ? 'selected' : ''}>${k} indicações ${cf.freq === 'semana' ? 'por semana' : 'por dia'}</option>`).join('')}</select>
+        <select id="mpIndFreq" aria-label="Quando gerar"><option value="dia" ${cf.freq === 'dia' ? 'selected' : ''}>Todo dia útil (ao abrir o app)</option><option value="2dias" ${cf.freq === '2dias' ? 'selected' : ''}>A cada 2 dias úteis</option><option value="semana" ${cf.freq === 'semana' ? 'selected' : ''}>Uma vez por semana (segunda)</option><option value="off" ${cf.freq === 'off' ? 'selected' : ''}>Desligado</option></select>
+        <select id="mpIndN" aria-label="Quantas indicações">${[5, 10, 15, 20].map(k => `<option value="${k}" ${cf.n === k ? 'selected' : ''}>${k} leads ${cf.freq === 'semana' ? 'por semana' : cf.freq === '2dias' ? 'a cada 2 dias' : 'por dia'}</option>`).join('')}</select>
+        <select id="mpIndTpv" aria-label="TPV mínimo">${[0, 30000, 50000, 60000, 80000, 100000, 150000].map(v => `<option value="${v}" ${cf.tpvMin === v ? 'selected' : ''}>${v ? 'Só com TPV estimado a partir de ' + TPVF(v) : 'Qualquer TPV (os melhores primeiro)'}</option>`).join('')}</select>
+        <label class="k"><input type="checkbox" id="mpIndLead" ${cf.lead ? 'checked' : ''}>Criar o lead na carteira automaticamente</label>
         <label class="k"><input type="checkbox" id="mpIndAg" ${cf.agenda ? 'checked' : ''}>Mandar direto para a agenda como visita</label>
       </div>
-      ${MP.ind.busy ? `<div class="thinking"><i></i>${esc(MP.ind.msg)}</div>` : `<div class="mpacts"><button type="button" class="btn sm" data-mpindgo>${SVG(IC_EST, 16)}Gerar indicações agora</button></div>`}
+      ${MP.ind.busy ? `<div class="thinking"><i></i>${esc(MP.ind.msg)}</div>` : `<div class="mpacts"><button type="button" class="btn sm" data-mpindgo>${SVG(IC_EST, 16)}Gerar leads agora</button></div>`}
       ${MP.ind.err ? `<div class="mpwarn">${esc(MP.ind.err)}</div>` : ''}
     </div>`;
   return h;
@@ -1182,15 +1208,23 @@ async function pxBuscar() {
     else G = segsAlvo(4).map(s => ({ cn: PX_SEG[s], seg: s }));
     if (MP.px.parar) return;
     passo(`Procurando ${termo || (seg !== 'geral' ? segName(seg) || seg : 'comércios')} perto de ${MP.px.onde || cidade} na base da Receita…`);
-    const R = await buscarBase(G, { municipio: pxNorm(cidade), bairros: o.bairro ? [pxNorm(o.bairro)] : null, cep: o.cep && o.cep.length === 8 ? o.cep : null,
-      tel: MP.px.tel, novas: MP.px.novas, limite: 20, parar: () => MP.px.parar });
+    const km = pxRaio();
+    let bairros = o.bairro ? [o.bairro] : [];
+    if (km) { const V = await bairrosNoRaio(centro, km, cidade, passo); bairros = [...new Set([...bairros, ...V])]; if (MP.px.parar) return; }
+    if (km && bairros.length > 1) passo(`Procurando em ${bairros.length} bairros até ${km} km: ${bairros.slice(0, 4).join(', ')}${bairros.length > 4 ? '…' : ''}`);
+    const R = await buscarBase(G, { municipio: pxNorm(cidade), bairros: bairros.length ? bairros.map(pxNorm) : null, cep: !km && o.cep && o.cep.length === 8 ? o.cep : null,
+      tel: MP.px.tel, novas: MP.px.novas, limite: km ? Math.min(60, 20 + km * 10) : 20, parar: () => MP.px.parar });
     if (MP.px.parar) return;
     if (!R.length) { MP.px.err = 'Não achei empresas novas nessa área com esse filtro. Tente outro segmento, desmarque "Só com telefone" ou mova o mapa.'; return; }
-    const novos = R.map(({ it, seg: sg }) => { const x = sugDe(it, sg, { ...espalha(centro, it.d, 2.5), q: 'aprox' }); MP.sug.set(x.d, x); return x; });
+    const Cb = centros();
+    const novos = R.map(({ it, seg: sg }) => {
+      const kb = 'b:' + nrm(ppBairro(it.j.bairro || '')) + '|' + nrm(tcase(it.j.municipio || '') || cidade);
+      const x = sugDe(it, sg, km && Cb[kb] ? { ...espalha(Cb[kb], it.d, 1.5), q: 'aprox' } : { ...espalha(centro, it.d, 2.5 + km * 3), q: 'aprox' }); MP.sug.set(x.d, x); return x;
+    });
     MP.on.sug = true; saveSug();
     MP.pxOpen = false; MP.px.busy = false; MP.sel = null;
     desenhar();
-    MP.map.setView([centro.lat, centro.lng], Math.max(MP.map.getZoom(), 16));
+    MP.map.setView([centro.lat, centro.lng], km >= 3 ? 14 : km ? 15 : Math.max(MP.map.getZoom(), 16));
     toast(`Prospector achou ${novos.length} empresa${novos.length > 1 ? 's' : ''}. Os pins ★ vão se ajustando ao endereço.`);
     geoFila(novos, centro);
     rankIA(novos, MP.px.onde);
@@ -1270,7 +1304,8 @@ async function agendarTodas() {
 const ICFG = 'vc-ind-cfg', ILAST = 'vc-ind-last';
 function icfg() {
   let o = {}; try { o = JSON.parse(localStorage.getItem(ICFG) || '{}') || {}; } catch (e) {}
-  return { freq: ['dia', 'semana', 'off'].includes(o.freq) ? o.freq : 'dia', n: [5, 10, 15].includes(+o.n) ? +o.n : 10, agenda: !!o.agenda };
+  return { freq: ['dia', '2dias', 'semana', 'off'].includes(o.freq) ? o.freq : 'dia', n: [5, 10, 15, 20].includes(+o.n) ? +o.n : 10, agenda: !!o.agenda,
+    lead: o.lead !== false, tpvMin: [0, 30000, 50000, 60000, 80000, 100000, 150000].includes(+o.tpvMin) ? +o.tpvMin : 0 };
 }
 function icfgSet(p) { try { localStorage.setItem(ICFG, JSON.stringify({ ...icfg(), ...p })); } catch (e) {} }
 function periodoInd(freq) {
@@ -1279,8 +1314,11 @@ function periodoInd(freq) {
     const seg = w === 0 ? addDays(t, 1) : w === 6 ? addDays(t, 2) : addDays(t, -(w - 1));
     return { key: 's:' + seg, de: w === 0 || w === 6 ? seg : t, ate: addDays(seg, 4) };
   }
-  const d = diaUtil(t); return { key: 'd:' + d, de: d, ate: d };
+  const d = diaUtil(t);
+  if (freq === '2dias') return { key: 'd2:' + d, de: d, ate: diaUtil(addDays(d, 1)) };
+  return { key: 'd:' + d, de: d, ate: d };
 }
+const TPVF = v => v >= 1000 ? 'R$ ' + Math.round(v / 1000) + ' mil' : 'R$ ' + v;
 /* onde procurar: bairros do roteiro e da agenda do período; sem roteiro, roda entre os bairros da carteira */
 function areasAlvo(per) {
   const B = {}, soma = (b, n) => { b = (b || '').trim(); if (b) B[b] = (B[b] || 0) + n; };
@@ -1297,7 +1335,7 @@ function areasAlvo(per) {
 }
 async function gerarInd(manual) {
   if (MP.ind.busy) return;
-  const cfg = icfg(), per = periodoInd(cfg.freq === 'semana' ? 'semana' : 'dia');
+  const cfg = icfg(), per = periodoInd(cfg.freq === 'off' ? 'dia' : cfg.freq);
   if (!temBase()) { if (manual) toast('A base da Receita não está disponível agora.'); return; }
   try { localStorage.setItem(ILAST, per.key); } catch (e) {}
   const bairros = areasAlvo(per), cidade = cidadeTop();
@@ -1305,14 +1343,20 @@ async function gerarInd(manual) {
   MP.ind = { busy: true, msg: '', err: '' };
   st(`Prospector escolhendo as indicações em ${bairros.join(', ')}…`);
   try {
-    const R = await buscarBase(segsAlvo(4).map(s => ({ cn: PX_SEG[s], seg: s })), { municipio: pxNorm(cidade), bairros: bairros.map(pxNorm), tel: true, limite: Math.max(24, cfg.n * 3) });
+    const R = await buscarBase(segsAlvo(4).map(s => ({ cn: PX_SEG[s], seg: s })), { municipio: pxNorm(cidade), bairros: bairros.map(pxNorm), tel: true, limite: Math.min(80, Math.max(24, cfg.n * (cfg.tpvMin ? 5 : 3))) });
     if (!R.length) throw Object.assign(new Error('vazio'), { vazio: true });
     const C = R.map(({ it, seg }) => sugDe(it, seg));
     st(`Estimando TPV e ramo de ${C.length} empresas…`);
     await rankIA(C, bairros.join(', ') + ', ' + cidade);
     const porte = { demais: 40, epp: 30, me: 20, mei: 5 };
     const nota = x => x.ia ? x.ia.potencial : (porte[ppPorte(x.j)] || 10) + (x.nb ? 10 : 0);
-    const escolha = C.sort((a, b) => nota(b) - nota(a)).slice(0, cfg.n);
+    let base = C;
+    if (cfg.tpvMin) {                 // só empresas com faturamento estimado acima do mínimo
+      if (!C.some(x => x.ia && x.ia.tpvMin)) throw Object.assign(new Error('A IA não estimou o TPV agora'), { semIA: true });
+      base = C.filter(x => x.ia && x.ia.tpvMin >= cfg.tpvMin);
+      if (!base.length) throw Object.assign(new Error('tpv'), { vazio: true, tpv: true, n: C.length });
+    }
+    const escolha = base.sort((a, b) => (cfg.tpvMin ? (b.ia.tpvMin - a.ia.tpvMin) / 1000 : 0) + nota(b) - nota(a)).slice(0, cfg.n);
     const dias = []; for (let d = per.de; d <= per.ate; d = addDays(d, 1)) { const w = new Date(d + 'T12:00').getDay(); if (w !== 0 && w !== 6) dias.push(d); }
     if (!dias.length) dias.push(per.de);
     escolha.sort((a, b) => String(a.j.bairro || '').localeCompare(String(b.j.bairro || '')));
@@ -1325,13 +1369,17 @@ async function gerarInd(manual) {
     });
     MP.on.ind = true; saveSug();
     let ag = 0;
-    if (cfg.agenda) { for (const x of escolha) { if (await addSug(x.d, { data: x.ind.dia, quiet: true })) ag++; } }
-    else geoFila(escolha, null);
+    if (cfg.agenda || cfg.lead) {     // cria o lead na carteira (pin roxo ◆ de lead novo até a primeira visita)
+      st(`Criando ${escolha.length} leads novos na carteira…`);
+      for (const x of escolha) { if (await addSug(x.d, { data: cfg.agenda ? x.ind.dia : '', quiet: true })) ag++; }
+      if (typeof localizar === 'function') setTimeout(() => { try { localizar(); } catch (e) {} }, 1500);
+    } else geoFila(escolha, null);
     MP.ind = { busy: false, msg: '', err: '', n: escolha.length };
-    toast(cfg.agenda ? `Prospector: ${ag} visita${ag !== 1 ? 's' : ''} indicada${ag !== 1 ? 's' : ''} na sua agenda` : `Prospector: ${escolha.length} indicações de visita no mapa (pins roxos)`);
+    const fx = cfg.tpvMin ? ` com TPV a partir de ${TPVF(cfg.tpvMin)}` : '';
+    toast(cfg.agenda ? `Prospector: ${ag} lead${ag !== 1 ? 's' : ''} novo${ag !== 1 ? 's' : ''}${fx}, já na agenda` : cfg.lead ? `Prospector: ${ag} lead${ag !== 1 ? 's' : ''} novo${ag !== 1 ? 's' : ''}${fx} na carteira (pins roxos ◆)` : `Prospector: ${escolha.length} indicações${fx} no mapa (pins roxos)`);
   } catch (e) {
     try { if (!e.vazio) localStorage.removeItem(ILAST); } catch (_) {}
-    MP.ind = { busy: false, msg: '', err: e.vazio ? `Não achei empresas novas em ${bairros.join(', ')}. Tente "Gerar indicações agora" depois de montar o roteiro.` : 'Não consegui gerar as indicações agora. Tento de novo na próxima vez que você abrir o app.' };
+    MP.ind = { busy: false, msg: '', err: e.semIA ? 'A IA não conseguiu estimar o TPV agora, então não criei leads. Tento de novo na próxima vez que você abrir o app.' : e.tpv ? `Analisei ${e.n} empresas em ${bairros.join(', ')}, mas nenhuma com TPV estimado a partir de ${TPVF(cfg.tpvMin)}. Baixe o TPV mínimo ou tente amanhã em outros bairros.` : e.vazio ? `Não achei empresas novas em ${bairros.join(', ')}. Tente "Gerar indicações agora" depois de montar o roteiro.` : 'Não consegui gerar as indicações agora. Tento de novo na próxima vez que você abrir o app.' };
   }
   miniAtualizar(); refresh(); homeRefresh(); if (MP.pxOpen) cartao();
 }
@@ -1341,7 +1389,8 @@ function autoInd() {
   if (typeof VCS === 'undefined' || !VCS.session || !VCS.session() || !temBase()) return;
   const per = periodoInd(cfg.freq); let last = ''; try { last = localStorage.getItem(ILAST) || ''; } catch (e) {}
   if (last === per.key) return;
-  if (cfg.freq === 'dia') { const w = new Date(today() + 'T12:00').getDay(); if (w === 0 || w === 6) return; }
+  if (cfg.freq === '2dias' && /^d2:/.test(last) && today() < addDays(last.slice(3), 2)) return;   // a cada 2 dias úteis
+  if (cfg.freq === 'dia' || cfg.freq === '2dias') { const w = new Date(today() + 'T12:00').getDay(); if (w === 0 || w === 6) return; }
   MP.indTentou = true;
   setTimeout(() => gerarInd(false), 4000);
 }
@@ -1358,7 +1407,7 @@ function miniLista() {
   if (MP.ind.busy) h += `<div class="thinking"><i></i>${esc(MP.ind.msg || 'Prospector escolhendo as indicações…')}</div>`;
   if (I.length) {
     const V = (hj.length ? hj : I).slice(0, 3);
-    h += `<div class="card"><div class="card-h"><h2 style="color:${COR.ind}">◆ Indicações de visita <span class="count">${I.length}</span></h2>${soS ? '<button type="button" class="lnk" data-mpagtodas>Mandar para a agenda</button>' : ''}</div>
+    h += `<div class="card"><div class="card-h"><h2 style="color:${COR.ind}">◆ Leads novos <span class="count">${I.length}</span></h2>${soS ? '<button type="button" class="lnk" data-mpagtodas>Mandar para a agenda</button>' : ''}</div>
       <div class="list">${V.map(i => `<button type="button" class="row" data-mpind="${esc(i.id)}"><span class="av" style="background:${COR.ind};color:#fff">◆</span><span class="main"><span class="t">${esc(i.nome)}</span><span class="s">${esc([i.ramo, i.tpv ? 'TPV ' + i.tpv : '', i.bairro, i.ag ? 'na agenda ' + quandoTxt(i.dia) : i.dia > today() ? quandoTxt(i.dia) : ''].filter(Boolean).join(' · '))}</span></span>${ic('chev', 18)}</button>`).join('')}</div>
       ${I.length > V.length ? `<button type="button" class="lnk" data-go="mapa">Ver todas no mapa</button>` : ''}</div>`;
   } else if (MP.ind.err) h += `<div class="hint">${esc(MP.ind.err)}</div>`;
@@ -1524,17 +1573,17 @@ function comToggle() {
   MP.com.on = !MP.com.on;
   if (!MP.com.on) { MP.com.layer.clearLayers(); if (MP.sel && String(MP.sel).startsWith('c:')) MP.sel = null; desenhar(); return; }
   desenhar();
-  if (MP.map.getZoom() < 16) { toast('Mostrando os comércios da rua. Aproxime o mapa para ver os pontos.'); MP.map.setZoom(16); return; }
+  if (MP.map.getZoom() < 15) { toast('Mostrando os comércios da rua. Aproxime o mapa para ver os pontos.'); MP.map.setZoom(15); return; }
   comBuscar();
 }
 async function comBuscar() {
   if (!MP.com.on || !MP.map || MP.com.busy) return;
-  if (MP.map.getZoom() < 16) { msg('Aproxime o mapa para ver os comércios da rua'); setTimeout(() => { if (!MP.px.busy && !MP.geo.busy) msg(''); }, 2500); return; }
+  if (MP.map.getZoom() < 15) { msg('Aproxime o mapa para ver os comércios da rua'); setTimeout(() => { if (!MP.px.busy && !MP.geo.busy) msg(''); }, 2500); return; }
   const vb = MP.map.getBounds();
   if (MP.com.boxes.some(b => boxTem(b, vb.getSouth(), vb.getWest(), vb.getNorth(), vb.getEast()))) { comDesenhar(); return; }
   comDesenhar();                     // mostra logo o que já está guardado enquanto busca o resto
   const b = vb.pad(0.15), box = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], bb = box.map(v => v.toFixed(5)).join(',');
-  const q = `[out:json][timeout:20];(nwr["shop"](${bb});nwr["amenity"~"^(restaurant|cafe|fast_food|bar|pub|pharmacy|ice_cream|fuel|dentist|clinic|doctors|veterinary|marketplace|car_wash)$"](${bb});nwr["craft"~"^(bakery|confectionery|tailor|optician|car_repair)$"](${bb});nwr["leisure"="fitness_centre"](${bb}););out center tags 400;`;
+  const q = `[out:json][timeout:20];(nwr["shop"](${bb});nwr["amenity"~"^(restaurant|cafe|fast_food|bar|pub|pharmacy|ice_cream|fuel|dentist|clinic|doctors|veterinary|marketplace|car_wash)$"](${bb});nwr["craft"~"^(bakery|confectionery|tailor|optician|car_repair)$"](${bb});nwr["leisure"="fitness_centre"](${bb}););out center tags 700;`;
   MP.com.busy = true; msg('Carregando os comércios da rua…');
   const j = await ovpPedir(q);
   if (j) {
@@ -2334,6 +2383,9 @@ document.addEventListener('change', e => {
   if (id === 'mpIndFreq') { icfgSet({ freq: t.value }); MP.indTentou = false; cartao(); }
   else if (id === 'mpIndN') icfgSet({ n: +t.value });
   else if (id === 'mpIndAg') icfgSet({ agenda: t.checked });
+  else if (id === 'mpIndLead') icfgSet({ lead: t.checked });
+  else if (id === 'mpIndTpv') icfgSet({ tpvMin: +t.value });
+  else if (id === 'mpPxRaio') { MP.px.raio = +t.value || 0; try { localStorage.setItem('vc-px-raio', String(MP.px.raio)); } catch (e) {} }
 });
 
 /* ---------- ligações com o app ---------- */
