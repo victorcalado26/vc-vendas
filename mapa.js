@@ -1468,7 +1468,42 @@ window.mpIndHome = () => {
 })();
 
 /* ---------- comércios da rua (OpenStreetMap) ---------- */
-const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// servidores públicos do OpenStreetMap (Overpass). Andam sobrecarregados em 2026: tenta vários, começa pelo último que respondeu
+const OVP = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVP_OK = 'vc-ovp-ok', CKEY = 'vc-comercios-v1', CDIAS = 21;
+/* comércios já baixados ficam guardados no aparelho: a rua abre na hora e não depende do servidor estar livre */
+const boxTem = (b, s, w, n, e) => b[0] <= s && b[1] <= w && b[2] >= n && b[3] >= e;
+try {
+  const o = JSON.parse(localStorage.getItem(CKEY) || '{}') || {}, lim = Date.now() - CDIAS * 864e5;
+  (o.boxes || []).forEach(b => { if (Array.isArray(b) && b[4] > lim) MP.com.boxes.push(b); });
+  (o.items || []).forEach(c => { if (c && c.id && c.p) MP.com.items.set(c.id, c); });
+} catch (e) {}
+function comSalvar() {
+  const its = [...MP.com.items.values()].slice(-2500), bx = MP.com.boxes.slice(-60);
+  for (let i = 0; i < 3; i++) {
+    try { localStorage.setItem(CKEY, JSON.stringify({ boxes: bx.slice(i * 20), items: its.slice(i * 800) })); return; } catch (e) {}
+  }
+}
+async function ovpPedir(q) {
+  let pri = ''; try { pri = localStorage.getItem(OVP_OK) || ''; } catch (e) {}
+  const L0 = OVP.includes(pri) ? [pri, ...OVP.filter(u => u !== pri)] : OVP;
+  for (let volta = 0; volta < 2; volta++) {
+    for (const u of L0) {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 22000);
+      try {
+        const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
+        if (!r.ok) continue;                       // 429 / 504 / 406: servidor cheio, vai para o próximo
+        const j = await r.json();
+        if (!j || !Array.isArray(j.elements)) continue;
+        if (!j.elements.length && j.remark && /timed out|runtime error/i.test(j.remark)) continue;
+        try { localStorage.setItem(OVP_OK, u); } catch (e) {}
+        return j;
+      } catch (e) { } finally { clearTimeout(t); }
+    }
+    if (volta === 0) { msg('Servidor do mapa cheio, tentando de novo…'); await sleep(4000); if (!MP.com.on) return null; }
+  }
+  return null;
+}
 const TIPO = {
   supermarket: 'Supermercado', convenience: 'Mercadinho / conveniência', bakery: 'Padaria', butcher: 'Açougue', clothes: 'Loja de roupas', shoes: 'Calçados',
   hairdresser: 'Salão / barbearia', beauty: 'Estética', hardware: 'Ferragens', doityourself: 'Material de construção', car_repair: 'Oficina', car_parts: 'Autopeças',
@@ -1496,30 +1531,30 @@ async function comBuscar() {
   if (!MP.com.on || !MP.map || MP.com.busy) return;
   if (MP.map.getZoom() < 16) { msg('Aproxime o mapa para ver os comércios da rua'); setTimeout(() => { if (!MP.px.busy && !MP.geo.busy) msg(''); }, 2500); return; }
   const vb = MP.map.getBounds();
-  if (MP.com.boxes.some(b => b.contains(vb))) { comDesenhar(); return; }
-  const b = vb.pad(0.25), bb = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(5)).join(',');
-  const q = `[out:json][timeout:25];(nwr["shop"](${bb});nwr["amenity"~"^(restaurant|cafe|fast_food|bar|pub|pharmacy|ice_cream|fuel|dentist|clinic|doctors|veterinary|marketplace|car_wash)$"](${bb});nwr["craft"~"^(bakery|confectionery|tailor|optician|car_repair)$"](${bb});nwr["leisure"="fitness_centre"](${bb}););out center tags 500;`;
+  if (MP.com.boxes.some(b => boxTem(b, vb.getSouth(), vb.getWest(), vb.getNorth(), vb.getEast()))) { comDesenhar(); return; }
+  comDesenhar();                     // mostra logo o que já está guardado enquanto busca o resto
+  const b = vb.pad(0.15), box = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], bb = box.map(v => v.toFixed(5)).join(',');
+  const q = `[out:json][timeout:20];(nwr["shop"](${bb});nwr["amenity"~"^(restaurant|cafe|fast_food|bar|pub|pharmacy|ice_cream|fuel|dentist|clinic|doctors|veterinary|marketplace|car_wash)$"](${bb});nwr["craft"~"^(bakery|confectionery|tailor|optician|car_repair)$"](${bb});nwr["leisure"="fitness_centre"](${bb}););out center tags 400;`;
   MP.com.busy = true; msg('Carregando os comércios da rua…');
-  let ok = false;
-  for (const u of OVP) {
-    try {
-      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 30000);
-      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
-      clearTimeout(t);
-      if (!r.ok) continue;
-      const j = await r.json();
-      (j.elements || []).forEach(e => {
-        const lat = e.lat != null ? e.lat : e.center && e.center.lat, lng = e.lon != null ? e.lon : e.center && e.center.lon;
-        if (lat == null || !e.tags) return;
-        MP.com.items.set(e.type[0] + e.id, { id: e.type[0] + e.id, p: { lat, lng }, t: e.tags });
-      });
-      MP.com.boxes.push(b); ok = true; break;
-    } catch (e) {}
+  const j = await ovpPedir(q);
+  if (j) {
+    j.elements.forEach(e => {
+      const lat = e.lat != null ? e.lat : e.center && e.center.lat, lng = e.lon != null ? e.lon : e.center && e.center.lon;
+      if (lat == null || !e.tags) return;
+      MP.com.items.set(e.type[0] + e.id, { id: e.type[0] + e.id, p: { lat, lng }, t: e.tags });
+    });
+    box.push(Date.now()); MP.com.boxes.push(box); comSalvar(); MP.com.falhas = 0;
   }
   MP.com.busy = false;
   if (!MP.px.busy && !MP.geo.busy) msg('');
-  if (!ok) toast('Não consegui carregar os comércios agora. Tente de novo em instantes.');
-  else if (!MP.com.items.size) toast('O OpenStreetMap ainda não tem comércios cadastrados aqui.');
+  const perto = [...MP.com.items.values()].some(c => vb.contains([c.p.lat, c.p.lng]));
+  if (!j) {
+    const f = MP.com.falhas = (MP.com.falhas || 0) + 1;
+    if (f <= 3) {                                                    // até 3 novas tentativas sozinho
+      toast(perto ? 'Servidor do mapa cheio: mostrando os comércios já guardados. Tento de novo sozinho.' : 'O servidor do mapa está cheio agora. Vou tentar de novo sozinho em alguns segundos.');
+      clearTimeout(MP.com.t); MP.com.t = setTimeout(comBuscar, 15000 * f);
+    } else { MP.com.falhas = 0; toast('O servidor do mapa continua cheio. Mexa no mapa daqui a pouco que eu busco de novo.'); }
+  } else if (!perto) toast('O OpenStreetMap ainda não tem comércios cadastrados aqui.');
   comDesenhar();
 }
 function comLead(c) {             // esse comércio já é da carteira? (mesmo nome a menos de 80 m)
